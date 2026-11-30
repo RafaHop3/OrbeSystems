@@ -594,6 +594,48 @@ async def orbe_assistant_root_assist(
             RootActionShortcut(label="Contabilidade & DRE", action_type="NAVIGATE", target="/dashboard/accounting"),
         ]
 
+    # 10.5. Modo Tutora da Tela (Linguagem Simples Passo a Passo para Cadastros, Equipe, Configurações e Tela Inicial)
+    elif is_screen_help and any(s in screen for s in ["contacts", "users", "settings", "dashboard"]):
+        if "contacts" in screen:
+            reply = (
+                "### ⚡ [PODER ROOT ATIVO] 👩‍🏫 Tutora desta Tela: Cadastros de Clientes, Fornecedores e Equipe\n\n"
+                "Veja como alimentar os cadastros no dia a dia de forma rápida e sem complicação:\n\n"
+                "1. **Cadastro Rápido:** Clique em **+ Novo Cadastro**. Você pode usar o **Modo Rápido (Essencial)** para preencher apenas Nome, CPF/CNPJ, Telefone e Observação.\n"
+                "2. **Preenchimento Automático:** Digite os 14 números do **CNPJ** ou os 8 números do **CEP** — o sistema busca o endereço e os dados da empresa sozinho.\n"
+                "3. **Faltou algum dado?** Clique nas etiquetas rápidas (**Sem e-mail**, **Falta documento**, **Sem telefone**) para deixar registrado o que precisa completar depois.\n"
+                "4. **Tem uma planilha pronta?** Clique em **Importar Planilha**, baixe o modelo padrão e confira linha por linha antes de gravar."
+            )
+            shortcuts = [
+                RootActionShortcut(label="Abrir Cadastros", action_type="NAVIGATE", target="/dashboard/contacts"),
+                RootActionShortcut(label="Lançar Conta a Pagar", action_type="NAVIGATE", target="/dashboard/payable"),
+            ]
+        elif "settings" in screen or "users" in screen:
+            reply = (
+                "### ⚡ [PODER ROOT ATIVO] 👩‍🏫 Tutora desta Tela: Configurações, Segurança e Equipe\n\n"
+                "Aqui o gestor organiza os acessos da empresa em passos simples:\n\n"
+                "1. **Trocar Senha e Código no Celular:** Na aba **Dados da Empresa**, você altera sua senha quando quiser e acompanha o código de segurança no celular.\n"
+                "2. **Regras e Documentos da Empresa:** Envie regulamentos ou tabelas em `.PDF` ou `.DOCX` para que a IA responda seus clientes seguindo as regras do seu negócio.\n"
+                "3. **Cadastrar Equipe (`/dashboard/users`):** Crie logins separados para cada colaborador com visão limpa de Operador."
+            )
+            shortcuts = [
+                RootActionShortcut(label="Equipe & Operadores", action_type="NAVIGATE", target="/dashboard/users"),
+                RootActionShortcut(label="Tutorial do Código no Celular", action_type="NAVIGATE", target="/tutorial-authenticator"),
+            ]
+        else:
+            reply = (
+                "### ⚡ [PODER ROOT ATIVO] 👩‍🏫 Tutora da Tela Inicial: Seu Dia a Dia no Orbe INHO\n\n"
+                "Este sistema funciona **100% na nuvem (sem precisar instalar programas)**. Veja por onde começar:\n\n"
+                "1. **Novo Cadastro:** Registre clientes, fornecedores ou sócios com preenchimento automático de CEP e CNPJ.\n"
+                "2. **Pendências de Hoje:** Confira o que vence hoje para cobrar ou pagar sem esquecimentos.\n"
+                "3. **Lançar Conta:** Registre despesas ou cobranças PIX (contas acima de R$ 5.000 ficam *Aguardando aprovação do gestor*).\n"
+                "4. **Precisa anotar uma dúvida ou falha?** Use o botão **Anotar / Reportar problema** no canto inferior esquerdo da tela!"
+            )
+            shortcuts = [
+                RootActionShortcut(label="Novo Cadastro", action_type="NAVIGATE", target="/dashboard/contacts"),
+                RootActionShortcut(label="Contas a Pagar", action_type="NAVIGATE", target="/dashboard/payable"),
+                RootActionShortcut(label="Recebimentos & PIX", action_type="NAVIGATE", target="/dashboard/billing"),
+            ]
+
     # 11. Resposta Inteligente Sensível à Tela + Cascata IMORTAL / Orbe IA
     else:
         from services.ai_agent import imortal_cascade_router

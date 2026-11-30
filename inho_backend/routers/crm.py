@@ -2962,3 +2962,174 @@ async def disconnect_orbrick_channel(
 
     await db.commit()
     return await _build_orbrick_qr_hub_state(db, business)
+
+
+# ── IMPORTADOR GUIADO DE PLANILHAS (FASE 2 — CONFERÊNCIA LINHA POR LINHA) ──────────
+
+from pydantic import BaseModel as _PydanticBaseModel
+
+
+class _BulkContactRowInput(_PydanticBaseModel):
+    row_number: Optional[int] = None
+    name: Optional[str] = ""
+    document: Optional[str] = ""
+    phone: Optional[str] = ""
+    email: Optional[str] = ""
+    category: Optional[str] = "CUSTOMER"
+    zip_code: Optional[str] = ""
+    address: Optional[str] = ""
+    city: Optional[str] = ""
+    state: Optional[str] = ""
+    notes: Optional[str] = ""
+
+
+class _BulkContactImportRequest(_PydanticBaseModel):
+    rows: List[_BulkContactRowInput]
+    dry_run: bool = False
+
+
+_PT_CATEGORY_MAP = {
+    "CLIENTE": "CUSTOMER",
+    "CLIENTES": "CUSTOMER",
+    "CUSTOMER": "CUSTOMER",
+    "FORNECEDOR": "SUPPLIER",
+    "FORNECEDORES": "SUPPLIER",
+    "SUPPLIER": "SUPPLIER",
+    "FUNCIONARIO": "EMPLOYEE",
+    "FUNCIONÁRIO": "EMPLOYEE",
+    "FUNCIONARIOS": "EMPLOYEE",
+    "EMPLOYEE": "EMPLOYEE",
+    "SOCIO": "PARTNER",
+    "SÓCIO": "PARTNER",
+    "SOCIOS": "PARTNER",
+    "PARTNER": "PARTNER",
+    "COOPERADO": "PARTNER",
+    "COOPERADOS": "PARTNER",
+}
+
+
+@router.post("/contacts/bulk-import")
+async def bulk_import_contacts_guided(
+    payload: _BulkContactImportRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Valida linha por linha em português simples (dry_run=True) ou grava em lote (dry_run=False)
+    os cadastros vindos do Importador Guiado de Planilhas.
+    """
+    import re as _re
+    from schemas.crm_schemas import normalize_registration_payload
+
+    business = await _biz(db, current_user)
+    b_id = get_uuid(business.id)
+
+    if not payload.rows:
+        raise HTTPException(status_code=400, detail="A planilha enviada está vazia. Preencha ao menos uma linha.")
+    if len(payload.rows) > 500:
+        raise HTTPException(status_code=400, detail="Importe até 500 linhas por vez para manter a conferência rápida.")
+
+    validated_rows = []
+    valid_payloads = []
+
+    for idx, row in enumerate(payload.rows, start=1):
+        row_num = row.row_number or idx
+        errors: List[str] = []
+        warnings: List[str] = []
+
+        name = (row.name or "").strip()
+        if len(name) < 2:
+            errors.append("Falta o Nome Completo ou Razão Social (mínimo de 2 letras).")
+
+        raw_doc = (row.document or "").strip()
+        digits_doc = _re.sub(r"\D", "", raw_doc)
+        if digits_doc and len(digits_doc) not in (11, 14):
+            errors.append(
+                f"CPF/CNPJ com quantidade incorreta de números ({len(digits_doc)} dígitos; use 11 para CPF ou 14 para CNPJ)."
+            )
+        elif not digits_doc:
+            warnings.append("Falta documento")
+
+        raw_email = (row.email or "").strip().lower()
+        if raw_email and ("@" not in raw_email or "." not in raw_email.split("@")[-1]):
+            errors.append(f"E-mail inválido ('{raw_email}'). Exemplo correto: nome@empresa.com.br.")
+        elif not raw_email:
+            warnings.append("Sem e-mail")
+
+        raw_phone = (row.phone or "").strip()
+        digits_phone = _re.sub(r"\D", "", raw_phone)
+        if digits_phone and len(digits_phone) < 10:
+            errors.append("Telefone incompleto (informe DDD + número com 10 ou 11 dígitos).")
+        elif not digits_phone:
+            warnings.append("Sem telefone")
+
+        raw_cat = (row.category or "CUSTOMER").strip().upper()
+        mapped_cat = _PT_CATEGORY_MAP.get(raw_cat)
+        if not mapped_cat:
+            errors.append(
+                f"Categoria '{row.category}' não reconhecida. Use Cliente, Fornecedor, Funcionário ou Cooperado."
+            )
+            mapped_cat = "CUSTOMER"
+
+        raw_uf = (row.state or "").strip().upper()
+        if raw_uf and len(raw_uf) != 2:
+            errors.append("A sigla do Estado (UF) deve ter 2 letras (ex.: RS, SP, PR).")
+
+        notes_parts = []
+        if (row.notes or "").strip():
+            notes_parts.append((row.notes or "").strip())
+        for w in warnings:
+            tag = f"[{w}]"
+            if tag not in " ".join(notes_parts):
+                notes_parts.append(tag)
+        final_notes = " ".join(notes_parts).strip() or None
+
+        status_row = "ERROR" if errors else ("WARNING" if warnings else "OK")
+        validated_rows.append(
+            {
+                "row_number": row_num,
+                "name": name,
+                "document": raw_doc,
+                "phone": raw_phone,
+                "email": raw_email,
+                "category": mapped_cat,
+                "status": status_row,
+                "errors": errors,
+                "warnings": warnings,
+            }
+        )
+
+        if not errors:
+            valid_payloads.append(
+                {
+                    "category": ContactCategory(mapped_cat),
+                    "name": name,
+                    "document": raw_doc or None,
+                    "phone": raw_phone or None,
+                    "email": raw_email or None,
+                    "zip_code": (row.zip_code or "").strip() or None,
+                    "address": (row.address or "").strip() or None,
+                    "city": (row.city or "").strip() or None,
+                    "state": raw_uf or None,
+                    "notes": final_notes,
+                }
+            )
+
+    created_count = 0
+    if not payload.dry_run and valid_payloads:
+        for item in valid_payloads:
+            norm = normalize_registration_payload(item)
+            db_contact = CRMContact(**norm, business_id=b_id)
+            db.add(db_contact)
+            created_count += 1
+        await db.commit()
+
+    error_count = sum(1 for r in validated_rows if r["errors"])
+    return {
+        "dry_run": payload.dry_run,
+        "total_rows": len(validated_rows),
+        "valid_rows": len(valid_payloads),
+        "error_rows": error_count,
+        "created_count": created_count,
+        "rows": validated_rows,
+    }
