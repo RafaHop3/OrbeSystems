@@ -92,7 +92,7 @@ export default function MFAModal({ isOpen, onClose }: MFAModalProps) {
                         <ShieldCheck size={22} />
                     </div>
                     <div>
-                        <h3 className="text-xl font-black text-inho-text">Autenticação 2FA</h3>
+                        <h3 className="text-xl font-black text-inho-text">Código de Segurança no Celular</h3>
                         <p className="text-xs text-inho-muted font-mono">Google Authenticator / Authy</p>
                     </div>
                 </div>
@@ -122,7 +122,7 @@ export default function MFAModal({ isOpen, onClose }: MFAModalProps) {
                 ) : !mfaData ? (
                     <div className="text-center py-4">
                         <p className="text-sm text-inho-muted mb-6 leading-relaxed">
-                            Proteja sua conta mestre ativando a autenticação em duas etapas por token TOTP.
+                            Proteja sua conta ativando o código de segurança de 6 dígitos gerado no celular.
                         </p>
                         <button
                             onClick={handleStartSetup}

@@ -1,20 +1,34 @@
 'use client';
 
 import { useState, useEffect, Suspense } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ShieldCheck, ArrowRight, Users, Crown, MessageSquare, CreditCard, Sparkles, Eye, EyeOff } from 'lucide-react';
+import QRCode from 'qrcode';
 import { useAuth } from '@/lib/AuthContext';
+import { authApi } from '@/lib/api';
 import { addLoginLog } from '@/lib/loginLog';
 
 function LoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { login } = useAuth();
+  const { login, enrollConfirmMfa } = useAuth();
 
   const [form, setForm] = useState({ email: '', password: '' });
   const [showPassword, setShowPassword] = useState(false);
   const [showMfa, setShowMfa] = useState(false);
   const [mfaCode, setMfaCode] = useState('');
+  const [mustChangePassword, setMustChangePassword] = useState(false);
+  const [pendingRedirectUser, setPendingRedirectUser] = useState<any>(null);
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [mfaEnrollData, setMfaEnrollData] = useState<{
+    mfa_enrollment_token: string;
+    secret: string;
+    provisioning_uri: string;
+    backup_codes: string[];
+    qrDataUrl: string;
+  } | null>(null);
   const [loginMode, setLoginMode] = useState<'selection' | 'colaborador' | 'proprietario'>('selection');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -29,6 +43,63 @@ function LoginContent() {
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (mustChangePassword) {
+      if (newPassword.trim().length < 8) {
+        setError('A nova senha deve ter pelo menos 8 caracteres.');
+        return;
+      }
+      if (newPassword !== confirmNewPassword) {
+        setError('As senhas não coincidem. Confira e tente novamente.');
+        return;
+      }
+      setLoading(true);
+      setError('');
+      try {
+        await authApi.changePassword(form.password, newPassword.trim());
+        const u = pendingRedirectUser;
+        if (u && (u.role === 'admin' || u.role === 'super_admin')) {
+          router.push('/admin');
+        } else {
+          router.push('/dashboard');
+        }
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : 'Erro ao atualizar senha.');
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
+    if (mfaEnrollData) {
+      if (!mfaCode || mfaCode.trim().length < 6) {
+        setError('Digite o código de 6 dígitos exibido no seu Authenticator App.');
+        return;
+      }
+      setLoading(true);
+      setError('');
+      try {
+        const res = await enrollConfirmMfa(mfaEnrollData.mfa_enrollment_token, mfaCode);
+        if (res.requiresPasswordChange) {
+          setMfaEnrollData(null);
+          setPendingRedirectUser(res.user);
+          setMustChangePassword(true);
+          setError('Authenticator ativado! Agora defina sua nova senha pessoal para concluir o primeiro acesso.');
+          return;
+        }
+        const loggedUser = res.user;
+        if (loggedUser && (loggedUser.role === 'admin' || loggedUser.role === 'super_admin')) {
+          router.push('/admin');
+        } else {
+          router.push('/dashboard');
+        }
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : 'Código 2FA inválido.');
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
     if (!form.email || !form.password) {
       setError('Preencha e-mail e senha.');
       return;
@@ -181,16 +252,110 @@ function LoginContent() {
                     </button>
                   </div>
                 </div>
+                {mustChangePassword && (
+                  <div className="space-y-3 p-4 rounded-2xl bg-emerald-50/80 border border-emerald-300 animate-fade-in">
+                    <div className="text-xs font-extrabold text-emerald-800 uppercase flex items-center gap-1.5">
+                      <ShieldCheck size={15} /> Troca Obrigatória de Senha (Primeiro Acesso)
+                    </div>
+                    <div>
+                      <label className="text-slate-700 text-[11px] font-bold uppercase tracking-wider pl-1 block mb-1">
+                        Nova Senha Pessoal (mín. 8 caracteres)
+                      </label>
+                      <input
+                        type="password"
+                        value={newPassword}
+                        onChange={e => setNewPassword(e.target.value)}
+                        placeholder="Digite sua nova senha"
+                        className="w-full bg-white border border-emerald-300 rounded-xl px-4 py-2.5 text-[#0F172A] text-sm focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-slate-700 text-[11px] font-bold uppercase tracking-wider pl-1 block mb-1">
+                        Confirmar Nova Senha
+                      </label>
+                      <input
+                        type="password"
+                        value={confirmNewPassword}
+                        onChange={e => setConfirmNewPassword(e.target.value)}
+                        placeholder="Repita a nova senha"
+                        className="w-full bg-white border border-emerald-300 rounded-xl px-4 py-2.5 text-[#0F172A] text-sm focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                )}
+                {mfaEnrollData && (
+                  <div className="space-y-3 p-4 rounded-2xl bg-amber-50/80 border border-amber-300 animate-fade-in">
+                    <div className="text-xs font-extrabold text-[#8B6508] uppercase flex items-center gap-1.5">
+                      <ShieldCheck size={15} /> Código de Segurança no Celular (6 dígitos)
+                    </div>
+                    <div className="bg-white/95 p-3 rounded-xl border border-amber-200/80 text-[11px] text-slate-600 leading-relaxed space-y-1.5">
+                      <p>
+                        <strong className="text-slate-900">Por que exigimos o Authenticator App no primeiro acesso?</strong>{' '}
+                        Para proteger seus dados financeiros, emissões fiscais, movimentações PIX e sigilo LGPD contra invasões. Com a autenticação em duas etapas (2FA), mesmo que sua senha seja descoberta, ninguém consegue acessar sua conta sem o código temporário gerado offline no seu próprio celular — garantindo muito mais segurança, privacidade e tranquilidade para você e sua empresa.
+                      </p>
+                      <p className="pt-0.5">
+                        Ainda não tem um aplicativo autenticador ou quer ver o passo a passo ilustrado?{' '}
+                        <Link
+                          href="/tutorial-authenticator"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 font-extrabold text-[#B8860B] hover:text-[#8B6508] underline decoration-2 underline-offset-2"
+                        >
+                          Acesse aqui o Tutorial Completo do Authenticator App e veja os principais aplicativos recomendados →
+                        </Link>
+                      </p>
+                    </div>
+                    <div className="flex flex-col items-center gap-2 bg-white p-3 rounded-xl border border-amber-200">
+                      <img src={mfaEnrollData.qrDataUrl} alt="QR Code Authenticator" className="w-44 h-44" />
+                      <div className="text-[10px] font-mono text-slate-600 break-all text-center">
+                        Chave manual: <strong className="text-slate-900">{mfaEnrollData.secret}</strong>
+                      </div>
+                    </div>
+                    {mfaEnrollData.backup_codes.length > 0 && (
+                      <div className="bg-white p-2.5 rounded-xl border border-slate-200">
+                        <p className="text-[10px] font-bold uppercase text-slate-600 mb-1">
+                          Códigos de Emergência (uso único — guarde em local seguro):
+                        </p>
+                        <div className="grid grid-cols-2 gap-1 font-mono text-[10px] text-slate-800">
+                          {mfaEnrollData.backup_codes.map((c) => (
+                            <span key={c} className="px-1.5 py-0.5 bg-slate-100 rounded text-center">{c}</span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    <div>
+                      <label className="text-[#8B6508] text-[11px] font-extrabold uppercase tracking-wider pl-1 block mb-1">
+                        Código de 6 dígitos do App
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={6}
+                        value={mfaCode}
+                        onChange={e => setMfaCode(e.target.value.replace(/\D/g, ''))}
+                        placeholder="000000"
+                        className="w-full text-center text-xl font-mono tracking-[0.4em] font-black bg-white border border-[#D4AF37] rounded-xl py-2.5 text-[#0F172A] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                )}
                 {showMfa && (
                   <div className="space-y-1.5 pt-1 animate-fade-in">
                     <label className="text-[#8B6508] text-[11px] font-extrabold uppercase tracking-wider pl-1 flex items-center gap-1">
-                      <ShieldCheck size={14} /> Código 2FA Authenticator (6 dígitos)
+                      <ShieldCheck size={14} /> Código de segurança no celular (6 dígitos)
+                      <Link
+                        href="/tutorial-authenticator"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="ml-auto text-[10px] font-bold text-[#B8860B] hover:text-[#8B6508] underline normal-case tracking-normal"
+                      >
+                        Dúvidas? Ver tutorial do Authenticator →
+                      </Link>
                     </label>
                     <input
                       type="text"
-                      maxLength={6}
+                      maxLength={9}
                       value={mfaCode}
-                      onChange={e => setMfaCode(e.target.value.replace(/\D/g, ''))}
+                      onChange={e => setMfaCode(e.target.value.trim())}
                       placeholder="000000"
                       className="w-full text-center text-xl font-mono tracking-[0.4em] font-black bg-[#F1F5F9] border border-[#D4AF37] rounded-xl py-3 text-[#0F172A] focus:outline-none focus:border-[#B8860B]"
                     />
@@ -270,7 +435,7 @@ function LoginContent() {
         {/* Security Footer */}
         <div className="mt-8 flex items-center justify-center gap-2 text-[#64748B] text-[11px] font-semibold">
           <ShieldCheck size={14} className="text-[#B8860B]" />
-          <span className="uppercase tracking-widest">Ambiente Institucional Criptografado • Orbe Systems</span>
+          <span className="uppercase tracking-widest">Sistema 100% na nuvem (sem instalar) • Orbe Systems</span>
         </div>
       </div>
     </div>

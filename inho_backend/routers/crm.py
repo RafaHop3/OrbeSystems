@@ -2976,6 +2976,8 @@ class _BulkContactRowInput(_PydanticBaseModel):
     phone: Optional[str] = ""
     email: Optional[str] = ""
     category: Optional[str] = "CUSTOMER"
+    nis: Optional[str] = ""
+    correios_matricula: Optional[str] = ""
     zip_code: Optional[str] = ""
     address: Optional[str] = ""
     city: Optional[str] = ""
@@ -3017,6 +3019,8 @@ async def bulk_import_contacts_guided(
     """
     Valida linha por linha em português simples (dry_run=True) ou grava em lote (dry_run=False)
     os cadastros vindos do Importador Guiado de Planilhas.
+    Isola tenant_id (business_id) exclusivamente da sessão autenticada e trata CPF/CNPJ
+    inválido ou duplicado linha a linha sem abortar o lote inteiro.
     """
     import re as _re
     from schemas.crm_schemas import normalize_registration_payload
@@ -3029,8 +3033,24 @@ async def bulk_import_contacts_guided(
     if len(payload.rows) > 500:
         raise HTTPException(status_code=400, detail="Importe até 500 linhas por vez para manter a conferência rápida.")
 
+    # Carrega documentos já cadastrados neste tenant para detectar duplicidade linha a linha
+    existing_doc_rows = (
+        await db.execute(
+            select(CRMContact.document).where(
+                CRMContact.business_id == b_id,
+                CRMContact.document.isnot(None),
+            )
+        )
+    ).scalars().all()
+    existing_docs = {
+        _re.sub(r"\D", "", str(d))
+        for d in existing_doc_rows
+        if d and _re.sub(r"\D", "", str(d))
+    }
+    seen_docs_in_batch: dict[str, int] = {}
+
     validated_rows = []
-    valid_payloads = []
+    valid_entries = []  # tuple (validated_index, dict_payload)
 
     for idx, row in enumerate(payload.rows, start=1):
         row_num = row.row_number or idx
@@ -3043,11 +3063,22 @@ async def bulk_import_contacts_guided(
 
         raw_doc = (row.document or "").strip()
         digits_doc = _re.sub(r"\D", "", raw_doc)
-        if digits_doc and len(digits_doc) not in (11, 14):
-            errors.append(
-                f"CPF/CNPJ com quantidade incorreta de números ({len(digits_doc)} dígitos; use 11 para CPF ou 14 para CNPJ)."
-            )
-        elif not digits_doc:
+        if digits_doc:
+            if len(digits_doc) not in (11, 14):
+                errors.append(
+                    f"CPF/CNPJ com quantidade incorreta de números ({len(digits_doc)} dígitos; use 11 para CPF ou 14 para CNPJ)."
+                )
+            elif len(set(digits_doc)) == 1:
+                errors.append("CPF/CNPJ inválido (sequência repetida de dígitos).")
+            elif digits_doc in existing_docs:
+                errors.append("CPF/CNPJ já cadastrado nesta empresa (linha ignorada para evitar duplicidade).")
+            elif digits_doc in seen_docs_in_batch:
+                errors.append(
+                    f"CPF/CNPJ repetido dentro desta planilha (já informado na linha #{seen_docs_in_batch[digits_doc]})."
+                )
+            else:
+                seen_docs_in_batch[digits_doc] = row_num
+        else:
             warnings.append("Falta documento")
 
         raw_email = (row.email or "").strip().lower()
@@ -3071,6 +3102,11 @@ async def bulk_import_contacts_guided(
             )
             mapped_cat = "CUSTOMER"
 
+        raw_nis = (row.nis or "").strip()
+        raw_mat = (row.correios_matricula or "").strip()
+        if mapped_cat in ("PARTNER", "EMPLOYEE") and not raw_nis:
+            warnings.append("Sem NIS")
+
         raw_uf = (row.state or "").strip().upper()
         if raw_uf and len(raw_uf) != 2:
             errors.append("A sigla do Estado (UF) deve ter 2 letras (ex.: RS, SP, PR).")
@@ -3085,6 +3121,7 @@ async def bulk_import_contacts_guided(
         final_notes = " ".join(notes_parts).strip() or None
 
         status_row = "ERROR" if errors else ("WARNING" if warnings else "OK")
+        val_idx = len(validated_rows)
         validated_rows.append(
             {
                 "row_number": row_num,
@@ -3100,35 +3137,49 @@ async def bulk_import_contacts_guided(
         )
 
         if not errors:
-            valid_payloads.append(
-                {
-                    "category": ContactCategory(mapped_cat),
-                    "name": name,
-                    "document": raw_doc or None,
-                    "phone": raw_phone or None,
-                    "email": raw_email or None,
-                    "zip_code": (row.zip_code or "").strip() or None,
-                    "address": (row.address or "").strip() or None,
-                    "city": (row.city or "").strip() or None,
-                    "state": raw_uf or None,
-                    "notes": final_notes,
-                }
+            valid_entries.append(
+                (
+                    val_idx,
+                    {
+                        "category": ContactCategory(mapped_cat),
+                        "name": name,
+                        "document": raw_doc or None,
+                        "phone": raw_phone or None,
+                        "email": raw_email or None,
+                        "nis": raw_nis or None,
+                        "correios_matricula": raw_mat or None,
+                        "zip_code": (row.zip_code or "").strip() or None,
+                        "address": (row.address or "").strip() or None,
+                        "city": (row.city or "").strip() or None,
+                        "state": raw_uf or None,
+                        "notes": final_notes,
+                    },
+                )
             )
 
     created_count = 0
-    if not payload.dry_run and valid_payloads:
-        for item in valid_payloads:
-            norm = normalize_registration_payload(item)
-            db_contact = CRMContact(**norm, business_id=b_id)
-            db.add(db_contact)
-            created_count += 1
+    if not payload.dry_run and valid_entries:
+        for val_idx, item in valid_entries:
+            try:
+                async with db.begin_nested():
+                    norm = normalize_registration_payload(item)
+                    db_contact = CRMContact(**norm, business_id=b_id)
+                    db.add(db_contact)
+                    await db.flush()
+                created_count += 1
+            except Exception:
+                validated_rows[val_idx]["status"] = "ERROR"
+                validated_rows[val_idx]["errors"].append(
+                    "Não foi possível gravar esta linha (verifique se já existe cadastro idêntico)."
+                )
         await db.commit()
 
     error_count = sum(1 for r in validated_rows if r["errors"])
+    valid_count = sum(1 for r in validated_rows if not r["errors"])
     return {
         "dry_run": payload.dry_run,
         "total_rows": len(validated_rows),
-        "valid_rows": len(valid_payloads),
+        "valid_rows": valid_count,
         "error_rows": error_count,
         "created_count": created_count,
         "rows": validated_rows,

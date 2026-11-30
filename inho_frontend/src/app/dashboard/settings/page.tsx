@@ -240,11 +240,11 @@ export default function SettingsPage() {
             </Link>
             <div>
               <h1 className="text-2xl font-bold text-[#0F172A] flex items-center gap-2">
-                Configurações Globais & Governança Técnica
+                Configurações da Empresa & Suporte Oficial
                 <Settings size={22} className="text-[#64748B]" />
               </h1>
               <p className="text-xs text-inho-muted mt-1">
-                Gerencie dados do Tenant, integrações bancárias (MultiFernet AES-256), Tokens SHA-256 e Telemetria APM.
+                Gerencie dados da sua empresa, regras e documentos da IA, conexões bancárias, maquininhas e canais de suporte.
               </p>
             </div>
           </div>
@@ -298,7 +298,7 @@ export default function SettingsPage() {
                   : 'text-inho-muted hover:bg-[#F1F5F9] hover:text-[#0F172A]'
               }`}
             >
-              <BookOpen size={16} className="text-[#B8860B]" /> Base RAG (Treinamento IA)
+              <BookOpen size={16} className="text-[#B8860B]" /> Regras e Documentos da Empresa
             </button>
             <button
               onClick={() => setActiveTab('ORBRICK_SIMULATOR')}
@@ -336,6 +336,42 @@ export default function SettingsPage() {
           <div className="md:col-span-3">
             {activeTab === 'COMPANY' && (
               <div className="glassmorphism p-6 rounded-2xl border border-inho-border space-y-6 animate-fade-in">
+                {/* Card Fase 3: Sistema 100% na Nuvem, Implantação Assistida & Suporte Oficial */}
+                <div className="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-extrabold text-[#0F172A] flex items-center gap-2">
+                      <Shield size={17} className="text-emerald-700" />
+                      Sistema 100% na Nuvem (Sem Instalação Local) &amp; Suporte Oficial Orbe INHO
+                    </h3>
+                    <span className="px-2.5 py-0.5 rounded-full bg-white border border-emerald-300 text-[10px] font-extrabold text-emerald-800 uppercase">
+                      Backup Criptografado &amp; Atualização Automática
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#334155] leading-relaxed">
+                    O Orbe INHO roda integralmente na nuvem pelo navegador (ou pelo atalho fixado na Área de Trabalho), com cópia de segurança automática e proteção contínua. Você nunca precisa instalar executáveis ou atualizar computadores manualmente.
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1 text-xs">
+                    <div className="bg-white p-3 rounded-xl border border-emerald-200">
+                      <p className="font-extrabold text-[#0F172A]">1. Carga Inicial Assistida</p>
+                      <p className="text-[11px] text-[#64748B] mt-0.5">
+                        Apoio na importação da sua planilha inicial, configuração das regras da empresa e primeiro acesso da equipe.
+                      </p>
+                    </div>
+                    <div className="bg-white p-3 rounded-xl border border-emerald-200">
+                      <p className="font-extrabold text-[#0F172A]">2. Canal Oficial de Chamados</p>
+                      <p className="text-[11px] text-[#64748B] mt-0.5">
+                        Botão <strong>Anotar / Reportar problema</strong> no rodapé (captura a tela automaticamente) e WhatsApp oficial.
+                      </p>
+                    </div>
+                    <div className="bg-white p-3 rounded-xl border border-emerald-200">
+                      <p className="font-extrabold text-[#0F172A]">3. Prazos &amp; Treinamento</p>
+                      <p className="text-[11px] text-[#64748B] mt-0.5">
+                        Resposta prioritária em até 4h úteis, sessões curtas para operadores e <strong>Orbe IA Tutora 24h</strong>.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
                 {/* Card: Plano & Franquia da Instituição (Novos Planos 05/11/2026) */}
                 <div className="bg-gradient-to-br from-[#0F172A] to-[#1E293B] text-white p-6 rounded-2xl border border-inho-border shadow-xl space-y-5">
                   <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">

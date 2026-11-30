@@ -58,6 +58,70 @@ export default function OrBrickRagCard({ className = '', onUpdate }: OrBrickRagC
   const [uploadSummary, setUploadSummary] = useState<any | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // PolicyEngine Fase 5A/5B state
+  const [policyData, setPolicyData] = useState<any | null>(null);
+  const [extractingPolicy, setExtractingPolicy] = useState(false);
+  const [approvingPolicy, setApprovingPolicy] = useState(false);
+  const [polMaxInst, setPolMaxInst] = useState<string>('3');
+  const [polMaxDisc, setPolMaxDisc] = useState<string>('10');
+  const [polMaxDays, setPolMaxDays] = useState<string>('15');
+
+  const loadPolicy = useCallback(async () => {
+    try {
+      const pol = await crmApi.getAiPolicy();
+      setPolicyData(pol);
+      const src = pol.status === 'APPROVED' ? pol.approved_rules : pol.draft_rules;
+      if (src?.max_installments) setPolMaxInst(String(src.max_installments));
+      if (src?.max_discount_pct) setPolMaxDisc(String(src.max_discount_pct));
+      if (src?.max_extension_days) setPolMaxDays(String(src.max_extension_days));
+    } catch {
+      // ignore initial policy load failure
+    }
+  }, []);
+
+  useEffect(() => {
+    loadPolicy();
+  }, [loadPolicy]);
+
+  const handleExtractPolicy = async () => {
+    setExtractingPolicy(true);
+    try {
+      const pol = await crmApi.extractAiPolicy();
+      setPolicyData(pol);
+      if (pol?.draft_rules?.max_installments) setPolMaxInst(String(pol.draft_rules.max_installments));
+      if (pol?.draft_rules?.max_discount_pct) setPolMaxDisc(String(pol.draft_rules.max_discount_pct));
+      if (pol?.draft_rules?.max_extension_days) setPolMaxDays(String(pol.draft_rules.max_extension_days));
+      showBanner(
+        pol?.has_conflict ? 'err' : 'ok',
+        pol?.has_conflict
+          ? `Conflito detectado nas regras: ${pol.conflict_notes}. Revise os valores antes de aprovar.`
+          : 'Regras extraídas do RAG! Confira e clique em Aprovar Política para ativar o PolicyEngine.'
+      );
+    } catch (err: any) {
+      showBanner('err', err?.message || 'Erro ao extrair política do RAG.');
+    } finally {
+      setExtractingPolicy(false);
+    }
+  };
+
+  const handleApprovePolicy = async () => {
+    setApprovingPolicy(true);
+    try {
+      const pol = await crmApi.approveAiPolicy({
+        max_installments: polMaxInst ? Number(polMaxInst) : null,
+        max_discount_pct: polMaxDisc ? Number(polMaxDisc) : null,
+        max_extension_days: polMaxDays ? Number(polMaxDays) : null,
+        tone_of_voice: 'acolhedor_simples',
+      });
+      setPolicyData(pol);
+      showBanner('ok', 'Política aprovada e travada no PolicyEngine determinístico com sucesso!');
+    } catch (err: any) {
+      showBanner('err', err?.message || 'Erro ao aprovar política.');
+    } finally {
+      setApprovingPolicy(false);
+    }
+  };
+
   const showBanner = (type: 'ok' | 'err', text: string) => {
     setFeedback({ type, text });
     setTimeout(() => setFeedback(null), 7000);
@@ -141,8 +205,8 @@ export default function OrBrickRagCard({ className = '', onUpdate }: OrBrickRagC
     if (e.target.files && e.target.files[0]) {
       const file = e.target.files[0];
       const ext = file.name.split('.').pop()?.toLowerCase();
-      if (!['pdf', 'docx', 'txt'].includes(ext || '')) {
-        showBanner('err', 'Formato não suportado. Por favor anexe um arquivo .pdf, .docx ou .txt.');
+      if (!['pdf', 'docx', 'txt', 'md'].includes(ext || '')) {
+        showBanner('err', 'Formato não suportado. Por favor anexe um arquivo .pdf, .docx, .txt ou .md.');
         return;
       }
       if (file.size > 15 * 1024 * 1024) {
@@ -211,14 +275,13 @@ export default function OrBrickRagCard({ className = '', onUpdate }: OrBrickRagC
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-[#E2E8F0]">
         <div>
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-extrabold uppercase tracking-wide bg-gradient-to-r from-amber-50 to-emerald-50 text-[#8B6508] border border-amber-200">
-            <Sparkles size={13} className="text-[#B8860B]" /> Base RAG Preditiva Exclusiva do Contratante (J1.2 · J2.1)
+            <Sparkles size={13} className="text-[#B8860B]" /> IA Própria Treinada com os Documentos da Sua Empresa
           </div>
           <h2 className="text-xl font-extrabold text-[#0F172A] mt-2 flex items-center gap-2">
-            <BookOpen size={20} className="text-[#B8860B]" /> Treinamento & Regulamento da OrBrick-IA (Base RAG Multi-Tenant)
+            <BookOpen size={20} className="text-[#B8860B]" /> Regras e Documentos da Empresa (Treinamento da IA)
           </h2>
           <p className="text-xs text-[#64748B] mt-1 max-w-3xl">
-            Cada instituição contratante possui um cofre RAG estritamente isolado por PostgreSQL RLS. Anexe estatutos integrais
-            em <strong>.PDF, .DOCX ou .TXT</strong> para extração e quebra automática de artigos, ou adicione diretrizes individuais.
+            Envie regulamentos, tabelas, contratos ou perguntas frequentes da sua empresa em <strong>.PDF, .DOCX ou .TXT</strong> para que a IA responda seus clientes seguindo exatamente as suas regras.
           </p>
         </div>
 
@@ -284,22 +347,21 @@ export default function OrBrickRagCard({ className = '', onUpdate }: OrBrickRagC
           </div>
 
           <p className="text-xs text-emerald-800 max-w-3xl leading-relaxed">
-            Faça upload do estatuto social completo, regimento interno ou manual de normas da sua instituição.
-            O motor RAG extrairá o texto e quebrará <strong>automaticamente cada artigo, capítulo e cláusula</strong> em chunks semânticos
-            isolados por RLS na tabela <code>inho.ai_knowledge_chunks</code>.
+            Envie o estatuto social, regimento interno, tabelas ou manual de atendimento da sua empresa.
+            O sistema organiza automaticamente cada regra para a IA consultar em segundos com total sigilo.
           </p>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="md:col-span-2">
               <label className="block text-[11px] font-extrabold uppercase text-emerald-900 mb-1">
-                Arquivo do Documento * (.pdf, .docx, .txt até 15MB)
+                Arquivo do Documento * (.pdf, .docx, .txt ou .md até 15MB)
               </label>
               <div className="flex items-center gap-3 p-3 bg-white border border-emerald-200 rounded-xl">
                 <input
                   ref={fileInputRef}
                   type="file"
                   required
-                  accept=".pdf,.docx,.txt"
+                  accept=".pdf,.docx,.txt,.md"
                   onChange={handleFileChange}
                   className="w-full text-xs text-slate-700 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-extrabold file:bg-emerald-100 file:text-emerald-800 hover:file:bg-emerald-200 cursor-pointer"
                 />
@@ -339,7 +401,7 @@ export default function OrBrickRagCard({ className = '', onUpdate }: OrBrickRagC
                 onChange={(e) => setReplaceExisting(e.target.checked)}
                 className="rounded border-emerald-300 text-emerald-700 focus:ring-emerald-600"
               />
-              <span>Substituir estatuto anterior desta mesma categoria no tenant</span>
+              <span>Substituir documento anterior desta mesma categoria na empresa</span>
             </label>
 
             <button
@@ -348,7 +410,7 @@ export default function OrBrickRagCard({ className = '', onUpdate }: OrBrickRagC
               className="flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-700 to-teal-800 hover:from-emerald-800 hover:to-teal-900 text-white text-xs font-extrabold uppercase tracking-wider shadow-sm transition-all disabled:opacity-50"
             >
               <Upload size={14} className={uploadingDoc ? 'animate-spin' : ''} />
-              {uploadingDoc ? 'Extraindo Artigos e Indexando...' : 'Processar Estatuto & Quebrar Artigos em Chunks'}
+              {uploadingDoc ? 'Lendo e salvando documento...' : 'Enviar e Salvar Regras na Empresa'}
             </button>
           </div>
 
@@ -536,6 +598,112 @@ export default function OrBrickRagCard({ className = '', onUpdate }: OrBrickRagC
                     <CheckCircle2 size={11} /> Ativo no RAG
                   </span>
                 </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* PolicyEngine Determinístico (Fase 5A/5B - Revisão & Aprovação Humana) */}
+      <div className="mt-6 pt-5 border-t border-[#E2E8F0]">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
+          <div>
+            <h3 className="text-sm font-extrabold text-[#0F172A] flex items-center gap-2">
+              <ShieldCheck size={16} className="text-emerald-700" />
+              Motor de Políticas Determinístico (PolicyEngine · Alçada Máx. R$ 5.000)
+            </h3>
+            <p className="text-[11px] text-[#64748B]">
+              Extraia limites numéricos dos documentos RAG e aprove manualmente antes de liberar autonomia à OrBrick-IA.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <span
+              className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase border ${
+                policyData?.status === 'APPROVED'
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : policyData?.has_conflict
+                  ? 'bg-red-50 text-red-700 border-red-200'
+                  : 'bg-amber-50 text-amber-800 border-amber-200'
+              }`}
+            >
+              {policyData?.status === 'APPROVED'
+                ? 'Política Aprovada'
+                : policyData?.has_conflict
+                ? 'Conflito Detectado'
+                : policyData?.status || 'Pendente Aprovação'}
+            </span>
+            <button
+              onClick={handleExtractPolicy}
+              disabled={extractingPolicy}
+              className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold transition-colors disabled:opacity-50"
+            >
+              {extractingPolicy ? 'Extraindo...' : 'Extrair do RAG'}
+            </button>
+          </div>
+        </div>
+
+        {policyData?.conflict_notes && (
+          <div className="mb-3 p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-900 font-medium">
+            ⚠️ {policyData.conflict_notes}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end bg-[#F8FAFC] p-3.5 rounded-xl border border-[#E2E8F0]">
+          <div>
+            <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+              Máx. Parcelas (x)
+            </label>
+            <input
+              type="number"
+              min={1}
+              max={48}
+              value={polMaxInst}
+              onChange={(e) => setPolMaxInst(e.target.value)}
+              className="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-bold text-slate-900 bg-white"
+            />
+          </div>
+          <div>
+            <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+              Desconto Máx. (% · Teto 50%)
+            </label>
+            <input
+              type="number"
+              min={0}
+              max={50}
+              step="0.5"
+              value={polMaxDisc}
+              onChange={(e) => setPolMaxDisc(e.target.value)}
+              className="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-bold text-slate-900 bg-white"
+            />
+          </div>
+          <div>
+            <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+              Prorrogação Máx. (dias)
+            </label>
+            <input
+              type="number"
+              min={0}
+              max={180}
+              value={polMaxDays}
+              onChange={(e) => setPolMaxDays(e.target.value)}
+              className="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-bold text-slate-900 bg-white"
+            />
+          </div>
+          <button
+            onClick={handleApprovePolicy}
+            disabled={approvingPolicy}
+            className="px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold uppercase tracking-wider shadow-sm transition-all disabled:opacity-50"
+          >
+            {approvingPolicy ? 'Aprovando...' : 'Aprovar Política'}
+          </button>
+        </div>
+
+        {Array.isArray(policyData?.source_excerpts) && policyData.source_excerpts.length > 0 && (
+          <div className="mt-2.5 space-y-1">
+            <p className="text-[10px] font-bold uppercase text-slate-500">Trechos de origem auditados:</p>
+            {policyData.source_excerpts.slice(0, 3).map((ex: any, i: number) => (
+              <div key={i} className="text-[11px] text-slate-600 bg-white px-2.5 py-1.5 rounded border border-slate-200">
+                <strong className="text-slate-800">{ex.title}</strong> ({ex.rule}: {ex.value}): &ldquo;{ex.excerpt}&rdquo;
               </div>
             ))}
           </div>

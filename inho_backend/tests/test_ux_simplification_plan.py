@@ -201,3 +201,50 @@ async def test_orbe_ia_screen_tutor_mode(db_session: AsyncSession):
         assert "PODER ROOT ATIVO" in data["reply"]
         assert "Tutora desta Tela" in data["reply"]
         assert len(data["suggested_actions"]) >= 2
+
+
+
+@pytest.mark.asyncio
+async def test_guided_bulk_import_duplicates_nis_and_batch_limit(db_session: AsyncSession):
+    ctx = await _seed_admin_and_operator(db_session)
+    headers = {"Authorization": f"Bearer {ctx['op_token']}"}
+    transport = ASGITransport(app=app)
+
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        # 1. Cadastra um contato inicial com CPF 987.654.321-09
+        r_seed = await client.post(
+            "/api/v1/crm/contacts/",
+            headers=headers,
+            json={"category": "CUSTOMER", "name": "Já Cadastrado", "document": "987.654.321-09"},
+        )
+        assert r_seed.status_code == 201
+
+        # 2. Envia lote misto: 1 duplicado no banco, 2 repetidos no lote (1º passa, 2º barra), 1 cooperado sem NIS (passa com [Sem NIS])
+        batch_rows = [
+            {"row_number": 2, "name": "Duplicado Banco", "document": "987.654.321-09", "category": "Cliente"},
+            {"row_number": 3, "name": "Cooperado Válido", "document": "321.654.987-01", "category": "Cooperado", "correios_matricula": "MAT-77"},
+            {"row_number": 4, "name": "Repetido Planilha", "document": "321.654.987-01", "category": "Cooperado"},
+            {"row_number": 5, "name": "Sequência Inválida", "document": "111.111.111-11", "category": "Cliente"},
+        ]
+        r_bulk = await client.post(
+            "/api/v1/crm/contacts/bulk-import",
+            headers=headers,
+            json={"rows": batch_rows, "dry_run": False},
+        )
+        assert r_bulk.status_code == 200, r_bulk.text
+        res = r_bulk.json()
+        # O lote NÃO aborta: grava a linha 3 válida e marca linhas 2, 4 e 5 como ERROR
+        assert res["created_count"] == 1
+        assert res["error_rows"] == 3
+        assert "já cadastrado" in res["rows"][0]["errors"][0]
+        assert "Sem NIS" in res["rows"][1]["warnings"]
+        assert "repetido dentro desta planilha" in res["rows"][2]["errors"][0]
+
+        # 3. Valida limite de 500 linhas por lote
+        oversized = [{"name": f"Pessoa {i}"} for i in range(501)]
+        r_over = await client.post(
+            "/api/v1/crm/contacts/bulk-import",
+            headers=headers,
+            json={"rows": oversized, "dry_run": True},
+        )
+        assert r_over.status_code == 400

@@ -19,6 +19,12 @@ import {
     searchCepByAddress,
     CepSearchResult,
 } from '@/lib/api';
+import SpreadsheetImportModal from '@/components/SpreadsheetImportModal';
+import {
+    formatContactCategory,
+    STRUCTURED_PENDING_TAGS,
+    extractPendingBadges,
+} from '@/lib/uxGlossary';
 
 const TABS = [
     { id: 'ALL', label: 'Todos' },
@@ -76,6 +82,8 @@ function emptyContactForm(defaultCategory: CRMContactCreate['category'] = 'CUSTO
         filiation: '',
         mother_name: '',
         father_name: '',
+        nis: '',
+        correios_matricula: '',
         email: '',
         phone: '',
         bank_code: '',
@@ -114,8 +122,10 @@ function ContactsContent() {
     const [activeTab, setActiveTab] = useState(urlCategory || 'ALL');
     const [searchQuery, setSearchQuery] = useState('');
 
-    // Modal State (Novo Cadastro / Edição)
+    // Modal State (Novo Cadastro / Edição + Modo Rápido vs Completo + Importador Guiado)
     const [isModalOpen, setIsModalOpen] = useState(false);
+    const [isImportOpen, setIsImportOpen] = useState(false);
+    const [formMode, setFormMode] = useState<'SIMPLE' | 'COMPLETE'>('SIMPLE');
     const [editingId, setEditingId] = useState<string | null>(null);
     const [submitting, setSubmitting] = useState(false);
     const [loadingCep, setLoadingCep] = useState(false);
@@ -132,7 +142,26 @@ function ContactsContent() {
         } else if (!urlCategory) {
             setActiveTab('ALL');
         }
-    }, [urlCategory]);
+        if (searchParams.get('new') === '1') {
+            setEditingId(null);
+            setFormMode('SIMPLE');
+            setIsModalOpen(true);
+        }
+        if (searchParams.get('import') === '1') {
+            setIsImportOpen(true);
+        }
+    }, [urlCategory, searchParams]);
+
+    const togglePendingTag = (tag: string) => {
+        setFormData((prev) => {
+            const currentNotes = prev.notes || '';
+            const token = `[${tag}]`;
+            const nextNotes = currentNotes.includes(token)
+                ? currentNotes.replace(token, '').replace(/\s{2,}/g, ' ').trim()
+                : `${currentNotes} ${token}`.trim();
+            return { ...prev, notes: nextNotes };
+        });
+    };
 
     useEffect(() => {
         loadContacts();
@@ -154,12 +183,14 @@ function ContactsContent() {
         const defaultCat =
             activeTab !== 'ALL' ? (activeTab as CRMContactCreate['category']) : 'CUSTOMER';
         setEditingId(null);
+        setFormMode('SIMPLE');
         setFormData(emptyContactForm(defaultCat));
         setIsModalOpen(true);
     };
 
     const openEditModal = (c: CRMContactOut) => {
         setEditingId(c.id);
+        setFormMode('COMPLETE');
         const phones: ContactPhoneEntry[] =
             c.phones && c.phones.length > 0
                 ? c.phones
@@ -193,6 +224,8 @@ function ContactsContent() {
             filiation: c.filiation || '',
             mother_name: c.mother_name || '',
             father_name: c.father_name || '',
+            nis: c.nis || '',
+            correios_matricula: c.correios_matricula || '',
             email: c.email || '',
             phone: c.phone || '',
             bank_code: c.bank_code || '',
@@ -446,6 +479,8 @@ function ContactsContent() {
                 filiation: combinedFiliation,
                 mother_name: formData.mother_name || undefined,
                 father_name: formData.father_name || undefined,
+                nis: (formData.nis || '').trim() || undefined,
+                correios_matricula: (formData.correios_matricula || '').trim() || undefined,
                 phone: primaryPhone,
                 email: primaryEmail,
                 bank_code: primaryBank?.bank_code || formData.bank_code || undefined,
@@ -500,17 +535,21 @@ function ContactsContent() {
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                     <div>
                         <h1 className="text-2xl font-bold text-inho-text flex items-center gap-2">
-                            Gestão de Contatos & Fichas Cadastrais (CRM 360º)
+                            Cadastros de Clientes, Fornecedores e Equipe
                             <Users size={22} className="text-neon-cyan" />
                         </h1>
                         <p className="text-xs text-inho-muted mt-1">
-                            Fichas completas com Data de Nascimento, Filiação, Múltiplos Telefones, E-mails e Contas Bancárias.
+                            Cadastre de forma rápida com preenchimento automático de CEP e CNPJ, etiquetas de pendência ou importação guiada de planilha.
                         </p>
                     </div>
                     <div className="flex items-center gap-3">
-                        <button className="flex items-center gap-2 bg-inho-dark border border-inho-border hover:bg-inho-dark/80 text-[#0F172A] px-4 py-2 rounded-xl transition-all font-bold text-xs">
-                            <FileSpreadsheet size={16} />
-                            Importar CSV
+                        <button
+                            type="button"
+                            onClick={() => setIsImportOpen(true)}
+                            className="flex items-center gap-2 bg-inho-dark border border-inho-border hover:border-[#B8860B] text-[#0F172A] px-4 py-2 rounded-xl transition-all font-bold text-xs"
+                        >
+                            <FileSpreadsheet size={16} className="text-emerald-600" />
+                            Importar Planilha
                         </button>
                         <button
                             onClick={openCreateModal}
@@ -695,9 +734,19 @@ function ContactsContent() {
                                                     )}
                                                 </td>
                                                 <td className="px-5 py-4">
-                                                    <span className="inline-block text-[9px] font-mono text-neon-cyan bg-neon-cyan/10 px-2 py-1 rounded border border-neon-cyan/20">
-                                                        {c.category}
-                                                    </span>
+                                                    <div className="flex flex-col gap-1">
+                                                        <span className="inline-block w-max text-[10px] font-bold text-neon-cyan bg-neon-cyan/10 px-2.5 py-0.5 rounded-full border border-neon-cyan/20">
+                                                            {formatContactCategory(c.category)}
+                                                        </span>
+                                                        {extractPendingBadges(c).slice(0, 2).map((badge) => (
+                                                            <span
+                                                                key={badge}
+                                                                className="inline-block w-max text-[10px] font-semibold text-amber-800 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200"
+                                                            >
+                                                                {badge}
+                                                            </span>
+                                                        ))}
+                                                    </div>
                                                 </td>
                                                 <td className="px-5 py-4 text-right">
                                                     <div className="flex items-center justify-end gap-2">
@@ -731,23 +780,51 @@ function ContactsContent() {
             {isModalOpen && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4 overflow-y-auto">
                     <div className="bg-white border border-inho-border rounded-2xl w-full max-w-4xl shadow-2xl overflow-hidden my-8 max-h-[92vh] flex flex-col">
-                        <div className="p-5 border-b border-inho-border flex items-center justify-between bg-[#F8FAFC]">
+                        <div className="p-5 border-b border-inho-border flex flex-wrap items-center justify-between gap-3 bg-[#F8FAFC]">
                             <div>
                                 <h2 className="text-lg font-extrabold text-[#0F172A] flex items-center gap-2">
                                     <Users size={20} className="text-neon-cyan" />
-                                    {editingId ? 'Editar Ficha Cadastral' : 'Nova Ficha de Cadastro Completo'}
+                                    {editingId ? 'Editar Cadastro' : 'Novo Cadastro'}
                                 </h2>
                                 <p className="text-xs text-inho-muted">
-                                    Dados pessoais (nascimento e filiação), múltiplos telefones, múltiplos e-mails e múltiplas contas bancárias.
+                                    {formMode === 'SIMPLE'
+                                        ? 'Modo rápido do dia a dia: preencha só o essencial e use a busca automática de CEP e CNPJ.'
+                                        : 'Ficha completa: inclui filiação, identidade, múltiplos contatos e contas bancárias.'}
                                 </p>
                             </div>
-                            <button
-                                type="button"
-                                onClick={() => setIsModalOpen(false)}
-                                className="text-inho-muted hover:text-[#0F172A] transition-colors p-1"
-                            >
-                                <X size={20} />
-                            </button>
+                            <div className="flex items-center gap-2">
+                                <div className="inline-flex p-1 rounded-xl bg-white border border-inho-border text-[11px] font-extrabold">
+                                    <button
+                                        type="button"
+                                        onClick={() => setFormMode('SIMPLE')}
+                                        className={`px-3 py-1.5 rounded-lg transition-all ${
+                                            formMode === 'SIMPLE'
+                                                ? 'bg-neon-cyan text-white'
+                                                : 'text-inho-muted hover:text-[#0F172A]'
+                                        }`}
+                                    >
+                                        Modo Rápido
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setFormMode('COMPLETE')}
+                                        className={`px-3 py-1.5 rounded-lg transition-all ${
+                                            formMode === 'COMPLETE'
+                                                ? 'bg-neon-cyan text-white'
+                                                : 'text-inho-muted hover:text-[#0F172A]'
+                                        }`}
+                                    >
+                                        Ficha Completa
+                                    </button>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setIsModalOpen(false)}
+                                    className="text-inho-muted hover:text-[#0F172A] transition-colors p-1"
+                                >
+                                    <X size={20} />
+                                </button>
+                            </div>
                         </div>
 
                         <form onSubmit={handleSaveContact} className="p-6 space-y-6 overflow-y-auto flex-1 text-xs">
@@ -800,17 +877,22 @@ function ContactsContent() {
                                                 type="text"
                                                 value={formData.document || ''}
                                                 onChange={(e) => setFormData({ ...formData, document: e.target.value })}
+                                                onBlur={() => {
+                                                    if ((formData.document || '').replace(/\D/g, '').length === 14 && !formData.name) {
+                                                        handleLookupCnpj();
+                                                    }
+                                                }}
                                                 className="flex-1 px-3.5 py-2.5 text-sm text-[#0F172A] outline-none"
-                                                placeholder="000.000.000-00"
+                                                placeholder="CPF ou CNPJ (14 dígitos busca sozinho)"
                                             />
                                             <button
                                                 type="button"
                                                 onClick={handleLookupCnpj}
                                                 disabled={loadingCnpj}
-                                                title="Consultar CNPJ na Receita / BrasilAPI"
-                                                className="px-3 border-l border-inho-border text-neon-cyan hover:bg-neon-cyan/10 font-bold"
+                                                title="Preencher dados automaticamente pelo CNPJ"
+                                                className="px-3 border-l border-inho-border text-neon-cyan hover:bg-neon-cyan/10 font-bold text-[11px] flex items-center gap-1"
                                             >
-                                                {loadingCnpj ? '...' : <Search size={14} />}
+                                                {loadingCnpj ? '...' : <><Search size={13} /> Buscar CNPJ</>}
                                             </button>
                                         </div>
                                     </div>
@@ -826,55 +908,100 @@ function ContactsContent() {
                                             className="w-full bg-white border border-inho-border rounded-xl px-3.5 py-2.5 text-sm text-[#0F172A] focus:outline-none focus:border-neon-cyan"
                                         />
                                     </div>
+
                                     <div>
-                                      <label className="block text-[11px] font-bold text-inho-muted uppercase tracking-wider mb-1">Nº da Identidade (RG)</label>
-                                      <input
-                                        type="text"
-                                        value={formData.identity_number || ''}
-                                        onChange={(e) => setFormData({ ...formData, identity_number: e.target.value })}
-                                        placeholder="Ex.: 1234567890"
-                                        className="w-full bg-white border border-inho-border rounded-xl px-3.5 py-2.5 text-sm text-[#0F172A] focus:outline-none focus:border-neon-cyan"
-                                      />
-                                    </div>
-                                    <div>
-                                      <label className="block text-[11px] font-bold text-inho-muted uppercase tracking-wider mb-1">Órgão Emissor / UF</label>
-                                      <input
-                                        type="text"
-                                        value={formData.identity_issuer || ''}
-                                        onChange={(e) => setFormData({ ...formData, identity_issuer: e.target.value })}
-                                        placeholder="Ex.: SSP/RS"
-                                        className="w-full bg-white border border-inho-border rounded-xl px-3.5 py-2.5 text-sm text-[#0F172A] focus:outline-none focus:border-neon-cyan"
-                                      />
+                                        <div className="flex items-center justify-between mb-1">
+                                            <label className="block text-[11px] font-bold text-inho-muted uppercase tracking-wider">
+                                                PIS / NIS
+                                            </label>
+                                            <button
+                                                type="button"
+                                                onClick={() => togglePendingTag('Sem NIS')}
+                                                className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border transition-all ${
+                                                    (formData.notes || '').includes('[Sem NIS]')
+                                                        ? 'bg-amber-100 text-[#8B6508] border-amber-400'
+                                                        : 'bg-white text-slate-600 border-slate-200 hover:border-amber-300'
+                                                }`}
+                                            >
+                                                {(formData.notes || '').includes('[Sem NIS]') ? '✓ Sem NIS' : '+ Sem NIS'}
+                                            </button>
+                                        </div>
+                                        <input
+                                            type="text"
+                                            value={formData.nis || ''}
+                                            onChange={(e) => setFormData({ ...formData, nis: e.target.value })}
+                                            placeholder="Ex.: 120.3344.556-7"
+                                            className="w-full bg-white border border-inho-border rounded-xl px-3.5 py-2.5 text-sm text-[#0F172A] focus:outline-none focus:border-neon-cyan"
+                                        />
                                     </div>
 
-                                </div>
-
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                     <div>
                                         <label className="block text-[11px] font-bold text-inho-muted uppercase tracking-wider mb-1">
-                                            Nome da Mãe (Filiação Materna)
+                                            Matrícula (Cooperativa / Empresa)
                                         </label>
                                         <input
                                             type="text"
-                                            value={formData.mother_name || ''}
-                                            onChange={(e) => setFormData({ ...formData, mother_name: e.target.value })}
-                                            className="w-full bg-white border border-inho-border rounded-xl px-3.5 py-2 text-xs text-[#0F172A] focus:outline-none focus:border-neon-cyan"
-                                            placeholder="Opcional — preenche a filiação automaticamente"
+                                            value={formData.correios_matricula || ''}
+                                            onChange={(e) => setFormData({ ...formData, correios_matricula: e.target.value })}
+                                            placeholder="Ex.: MAT-00124"
+                                            className="w-full bg-white border border-inho-border rounded-xl px-3.5 py-2.5 text-sm text-[#0F172A] focus:outline-none focus:border-neon-cyan"
                                         />
                                     </div>
-                                    <div>
-                                        <label className="block text-[11px] font-bold text-inho-muted uppercase tracking-wider mb-1">
-                                            Nome do Pai (Filiação Paterna)
-                                        </label>
-                                        <input
+                                    {formMode === 'COMPLETE' && (
+                                      <>
+                                        <div>
+                                          <label className="block text-[11px] font-bold text-inho-muted uppercase tracking-wider mb-1">Nº da Identidade (RG)</label>
+                                          <input
                                             type="text"
-                                            value={formData.father_name || ''}
-                                            onChange={(e) => setFormData({ ...formData, father_name: e.target.value })}
-                                            className="w-full bg-white border border-inho-border rounded-xl px-3.5 py-2 text-xs text-[#0F172A] focus:outline-none focus:border-neon-cyan"
-                                            placeholder="Opcional — preenche a filiação automaticamente"
-                                        />
-                                    </div>
+                                            value={formData.identity_number || ''}
+                                            onChange={(e) => setFormData({ ...formData, identity_number: e.target.value })}
+                                            placeholder="Ex.: 1234567890"
+                                            className="w-full bg-white border border-inho-border rounded-xl px-3.5 py-2.5 text-sm text-[#0F172A] focus:outline-none focus:border-neon-cyan"
+                                          />
+                                        </div>
+                                        <div>
+                                          <label className="block text-[11px] font-bold text-inho-muted uppercase tracking-wider mb-1">Órgão Emissor / UF</label>
+                                          <input
+                                            type="text"
+                                            value={formData.identity_issuer || ''}
+                                            onChange={(e) => setFormData({ ...formData, identity_issuer: e.target.value })}
+                                            placeholder="Ex.: SSP/RS"
+                                            className="w-full bg-white border border-inho-border rounded-xl px-3.5 py-2.5 text-sm text-[#0F172A] focus:outline-none focus:border-neon-cyan"
+                                          />
+                                        </div>
+                                      </>
+                                    )}
+
                                 </div>
+
+                                {formMode === 'COMPLETE' && (
+                                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                      <div>
+                                          <label className="block text-[11px] font-bold text-inho-muted uppercase tracking-wider mb-1">
+                                              Nome da Mãe (Filiação Materna)
+                                          </label>
+                                          <input
+                                              type="text"
+                                              value={formData.mother_name || ''}
+                                              onChange={(e) => setFormData({ ...formData, mother_name: e.target.value })}
+                                              className="w-full bg-white border border-inho-border rounded-xl px-3.5 py-2 text-xs text-[#0F172A] focus:outline-none focus:border-neon-cyan"
+                                              placeholder="Opcional — preenche a filiação automaticamente"
+                                          />
+                                      </div>
+                                      <div>
+                                          <label className="block text-[11px] font-bold text-inho-muted uppercase tracking-wider mb-1">
+                                              Nome do Pai (Filiação Paterna)
+                                          </label>
+                                          <input
+                                              type="text"
+                                              value={formData.father_name || ''}
+                                              onChange={(e) => setFormData({ ...formData, father_name: e.target.value })}
+                                              className="w-full bg-white border border-inho-border rounded-xl px-3.5 py-2 text-xs text-[#0F172A] focus:outline-none focus:border-neon-cyan"
+                                              placeholder="Opcional — preenche a filiação automaticamente"
+                                          />
+                                      </div>
+                                  </div>
+                                )}
                             </div>
 
                             {/* 2. MÚLTIPLOS TELEFONES */}
@@ -1026,6 +1153,16 @@ function ContactsContent() {
                             </div>
 
                             {/* 4. DADOS BANCÁRIOS ESTRUTURADOS & MÚLTIPLAS CONTAS */}
+                            {formMode === 'SIMPLE' ? (
+                                <button
+                                    type="button"
+                                    onClick={() => setFormMode('COMPLETE')}
+                                    className="w-full p-3 rounded-xl bg-white hover:bg-amber-50/50 border border-dashed border-inho-border hover:border-[#B8860B] text-xs font-bold text-[#475569] hover:text-[#8B6508] flex items-center justify-center gap-2 transition-all"
+                                >
+                                    <Landmark size={14} className="text-[#B8860B]" />
+                                    Precisa informar RG, Filiação ou Dados Bancários / PIX agora? Clique para abrir a Ficha Completa
+                                </button>
+                            ) : (
                             <div className="p-4 rounded-xl bg-[#F8FAFC] border border-inho-border space-y-3">
                                 <div className="flex items-center justify-between border-b border-inho-border pb-2">
                                     <div>
@@ -1149,6 +1286,7 @@ function ContactsContent() {
                                     ))}
                                 </div>
                             </div>
+                            )}
 
                             {/* 5. ENDEREÇO & OBSERVAÇÕES */}
                             <div className="p-4 rounded-xl bg-[#F8FAFC] border border-inho-border space-y-3">
@@ -1164,6 +1302,11 @@ function ContactsContent() {
                                                 type="text"
                                                 value={formData.zip_code || ''}
                                                 onChange={(e) => setFormData({ ...formData, zip_code: e.target.value })}
+                                                onBlur={() => {
+                                                    if ((formData.zip_code || '').replace(/\D/g, '').length === 8) {
+                                                        handleLookupCep();
+                                                    }
+                                                }}
                                                 placeholder="00000-000"
                                                 className="flex-1 px-2.5 py-2 text-xs text-[#0F172A] outline-none"
                                             />
@@ -1171,9 +1314,10 @@ function ContactsContent() {
                                                 type="button"
                                                 onClick={handleLookupCep}
                                                 disabled={loadingCep}
-                                                className="px-2.5 border-l border-inho-border text-neon-cyan hover:bg-neon-cyan/10"
+                                                title="Buscar endereço automaticamente pelo CEP"
+                                                className="px-2.5 border-l border-inho-border text-neon-cyan hover:bg-neon-cyan/10 font-bold text-[10px] flex items-center gap-1"
                                             >
-                                                {loadingCep ? '...' : <Search size={13} />}
+                                                {loadingCep ? '...' : <><Search size={12} /> CEP</>}
                                             </button>
                                         </div>
                                     </div>
@@ -1237,15 +1381,40 @@ function ContactsContent() {
                                     </div>
                                 )}
                                 </div>
+                                <div className="space-y-2 pt-1">
+                                    <label className="block text-[10px] text-inho-muted uppercase font-bold">
+                                        Etiquetas Rápidas de Pendência (clique se faltar algum dado agora)
+                                    </label>
+                                    <div className="flex flex-wrap gap-1.5">
+                                        {STRUCTURED_PENDING_TAGS.map((tag) => {
+                                            const active = (formData.notes || '').includes(`[${tag}]`);
+                                            return (
+                                                <button
+                                                    key={tag}
+                                                    type="button"
+                                                    onClick={() => togglePendingTag(tag)}
+                                                    className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition-all ${
+                                                        active
+                                                            ? 'bg-amber-100 text-[#8B6508] border-amber-400 shadow-sm'
+                                                            : 'bg-white text-slate-600 border-slate-200 hover:border-amber-300'
+                                                    }`}
+                                                >
+                                                    {active ? `✓ ${tag}` : `+ ${tag}`}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+
                                 <div>
                                     <label className="block text-[10px] text-inho-muted uppercase font-bold mb-0.5">
-                                        Observações da Ficha
+                                        Observação Curta
                                     </label>
                                     <textarea
                                         rows={2}
                                         value={formData.notes || ''}
                                         onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-                                        placeholder="Anotações adicionais sobre o cadastro..."
+                                        placeholder="Ex.: Enviar contrato na sexta; prefere contato à tarde..."
                                         className="w-full bg-white border border-inho-border rounded-lg px-3 py-2 text-xs text-[#0F172A]"
                                     />
                                 </div>
@@ -1271,6 +1440,14 @@ function ContactsContent() {
                     </div>
                 </div>
             )}
+
+            {/* Modal: Importador Guiado de Planilhas com Conferência Linha por Linha */}
+            <SpreadsheetImportModal
+                isOpen={isImportOpen}
+                onClose={() => setIsImportOpen(false)}
+                onImported={loadContacts}
+                defaultCategory={formatContactCategory(activeTab === 'ALL' ? 'CUSTOMER' : activeTab)}
+            />
         </div>
     );
 }

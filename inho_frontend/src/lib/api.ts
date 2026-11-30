@@ -12,6 +12,7 @@
  */
 
 import { auth } from './auth';
+import { humanizeApiError } from './uxGlossary';
 import type { ContractOut, ContractCreate, ContractStatus } from '../types/contracts';
 import type { OpenRegisterRequest, CashRegisterOut, PDVSaleCreate, PDVSaleOut } from '../types/pdv';
 
@@ -153,7 +154,7 @@ export async function apiFetch<T>(
         : detail
           ? JSON.stringify(detail)
           : 'Erro desconhecido na rede';
-    throw new Error(msg);
+    throw new Error(humanizeApiError(res.status, msg));
   }
 
   return data as T;
@@ -678,6 +679,19 @@ export const crmApi = {
         phone: payload.phone || null,
         bank_details: payload.bank_details || null,
       }),
+    }),
+
+  bulkImportContacts: (rows: BulkContactImportRowInput[], dry_run = false) =>
+    apiFetch<{
+      dry_run: boolean;
+      total_rows: number;
+      valid_rows: number;
+      error_rows: number;
+      created_count: number;
+      rows: BulkContactValidatedRow[];
+    }>('/api/v1/crm/contacts/bulk-import', {
+      method: 'POST',
+      body: JSON.stringify({ rows, dry_run }),
     }),
 
   // Cadastra cooperado; o backend cria automaticamente o contato PARTNER no CRM (visível no OrBrick)
@@ -1926,3 +1940,56 @@ export async function searchCepByAddress(uf: string, city: string, street: strin
   if (!Array.isArray(data) || data.length === 0) throw new Error('Nenhum CEP encontrado para esse endereço.');
   return data.slice(0, 20) as CepSearchResult[];
 }
+
+
+// ── Plano UX (Fases 1 e 2): Importador Guiado & Anotações / Reporte de Problemas ──
+
+export interface BulkContactImportRowInput {
+  row_number?: number;
+  name?: string;
+  document?: string;
+  phone?: string;
+  email?: string;
+  category?: string;
+  nis?: string;
+  correios_matricula?: string;
+  zip_code?: string;
+  address?: string;
+  city?: string;
+  state?: string;
+  notes?: string;
+}
+
+export interface BulkContactValidatedRow {
+  row_number: number;
+  name: string;
+  document: string;
+  phone: string;
+  email: string;
+  category: string;
+  status: 'OK' | 'WARNING' | 'ERROR';
+  errors: string[];
+  warnings: string[];
+}
+
+export interface UIFeedbackItem {
+  id: string;
+  business_id: string;
+  category: string;
+  context_screen: string;
+  screen_label: string;
+  message: string;
+  author_id: string;
+  author_name: string;
+  created_at: string;
+}
+
+export const notesFeedbackApi = {
+  create: (payload: { category: string; context_screen: string; screen_label?: string; message: string }) =>
+    apiFetch<UIFeedbackItem>('/api/v1/notes/feedback', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  list: () => apiFetch<UIFeedbackItem[]>('/api/v1/notes/feedback'),
+};

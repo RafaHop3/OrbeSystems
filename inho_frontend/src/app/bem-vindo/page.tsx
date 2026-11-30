@@ -90,6 +90,7 @@ function BemVindoContent() {
 
       if (data.access_token) {
         auth.setAccessToken(data.access_token);
+        // Pequeno delay para feedback visual de sucesso
         setTimeout(() => {
           router.push('/dashboard');
         }, 800);
@@ -111,10 +112,12 @@ function BemVindoContent() {
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] flex flex-col justify-center items-center p-4 relative overflow-hidden font-sans">
+      {/* Decorative gradients */}
       <div className="absolute top-0 right-1/4 w-96 h-96 bg-amber-400/10 rounded-full blur-3xl pointer-events-none" />
       <div className="absolute bottom-0 left-1/4 w-96 h-96 bg-emerald-400/10 rounded-full blur-3xl pointer-events-none" />
 
       <div className="max-w-xl w-full relative z-10">
+        {/* Brand Header */}
         <div className="text-center mb-6">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-black uppercase tracking-wider mb-3">
             <Sparkles size={14} className="text-emerald-600" />
@@ -124,13 +127,15 @@ function BemVindoContent() {
             Bem-vindo ao <span className="text-[#9A6F0B]">Portal INHO</span>
           </h1>
           <p className="text-[#64748B] text-xs font-bold uppercase tracking-wider mt-1">
-            Defina sua senha de Administrador para liberar seu Painel Executivo
+            Defina sua senha de Administrador • Sistema 100% na nuvem (sem instalar)
           </p>
         </div>
 
+        {/* Executive Porcelain Card */}
         <div className="bg-white rounded-3xl p-6 md:p-8 border border-[#E2E8F0] shadow-[0_20px_50px_-15px_rgba(15,23,42,0.08)] relative overflow-hidden">
           <div className="absolute top-0 inset-x-0 h-1.5 bg-gradient-to-r from-emerald-500 via-[#D4AF37] to-emerald-500" />
 
+          {/* Plan Summary Badge */}
           <div className="mb-6 p-4 rounded-2xl bg-[#F8FAFC] border border-slate-200 flex flex-col gap-2">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider">
@@ -231,6 +236,7 @@ function BemVindoContent() {
             </button>
           </form>
 
+          {/* Support Help */}
           <div className="mt-6 pt-4 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-[#64748B]">
             <div className="flex items-center gap-1.5 font-medium">
               <ShieldCheck size={14} className="text-emerald-600" />

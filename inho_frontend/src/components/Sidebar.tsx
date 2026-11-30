@@ -73,6 +73,16 @@ export default function Sidebar({ mobileOpen = false, setMobileOpen = () => {} }
     }
   };
 
+  // RBAC: para Operador, recolhe seções contábeis/governança por padrão para manter o menu limpo
+  useEffect(() => {
+    const r = (user?.role || '').toLowerCase();
+    if (r && r !== 'admin' && r !== 'super_admin') {
+      setAccOpen(false);
+      setSysOpen(false);
+      setOrgOpen(false);
+    }
+  }, [user?.role]);
+
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
@@ -141,7 +151,7 @@ export default function Sidebar({ mobileOpen = false, setMobileOpen = () => {} }
           }`}
         >
           <BarChart3 size={16} className={isExactOrSub('/dashboard') ? 'text-[#B8860B]' : 'text-[#64748B]'} />
-          <span className="uppercase tracking-wider">Hub Executivo</span>
+          <span className="uppercase tracking-wider">Tela Inicial</span>
         </Link>
 
         {/* SESSÃO 1: CRM & ENTIDADES (CRM & Sócios Cooperativismo) */}
@@ -152,7 +162,7 @@ export default function Sidebar({ mobileOpen = false, setMobileOpen = () => {} }
           >
             <span className="flex items-center gap-2.5">
               <Users size={15} className="text-[#B8860B]" />
-              <span>CRM & ENTIDADES</span>
+              <span>CADASTROS</span>
             </span>
             {crmOpen ? <ChevronDown size={14} className="text-[#64748B]" /> : <ChevronRight size={14} className="text-[#64748B]" />}
           </button>
@@ -289,9 +299,9 @@ export default function Sidebar({ mobileOpen = false, setMobileOpen = () => {} }
           {orgOpen && (
             <div className="pl-3 space-y-1 border-l-2 border-[#E2E8F0] ml-3 mt-1">
               {[
-                { label: 'GESTÃO DE CONTATOS', href: '/dashboard/contacts', icon: Users },
-                { label: 'WHATSAPP (ORBRICK)', href: '/dashboard/whatsapp', icon: MessageSquare },
-                { label: 'INTELIGÊNCIA CBM (IA)', href: '/dashboard/crm', icon: TrendingUp },
+                { label: 'TODOS OS CADASTROS', href: '/dashboard/contacts', icon: Users },
+                { label: 'WHATSAPP & ATENDIMENTO', href: '/dashboard/whatsapp', icon: MessageSquare },
+                { label: 'REGRAS DA EMPRESA & IA', href: '/dashboard/crm', icon: TrendingUp },
                 { label: 'FUNIL DE VENDAS', href: '/dashboard/funnel', icon: TrendingUp },
                 { label: 'PROPOSTAS & ORÇAM.', href: '/dashboard/proposals', icon: FileCheck },
                 { label: 'PEDIDOS DE VENDA', href: '/dashboard/sales-orders', icon: ShoppingCart },
@@ -374,9 +384,11 @@ export default function Sidebar({ mobileOpen = false, setMobileOpen = () => {} }
                 { label: 'PESQUISA DE CLIMA (PCO)', href: '/dashboard/pco', icon: Users },
                 ...(isAdmin
                   ? [
-                      { label: 'TRILHA DE AUDITORIA', href: '/dashboard/audit', icon: ShieldCheck },
-                      { label: 'EQUIPE & OPERADORES', href: '/dashboard/users', icon: Users },
-                      { label: 'CONFIGURAÇÕES & API', href: '/dashboard/settings', icon: Settings },
+
+
+                      { label: 'HISTÓRICO DE AUDITORIA', href: '/dashboard/audit', icon: ShieldCheck },
+                      { label: 'EQUIPE & ACESSOS', href: '/dashboard/users', icon: Users },
+                      { label: 'CONFIGURAÇÕES DA EMPRESA', href: '/dashboard/settings', icon: Settings },
                     ]
                   : []),
               ].map((item) => (

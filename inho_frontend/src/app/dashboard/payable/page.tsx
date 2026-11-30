@@ -180,14 +180,14 @@ export default function PayablePage() {
     if (p.status === 'PENDING_APPROVAL') {
       return (
         <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-amber-500/15 text-amber-800 border border-amber-500/30 flex items-center gap-1 w-max">
-          <ShieldCheck size={12} /> Aguardando Alçada
+          <ShieldCheck size={12} /> Aguardando aprovação do gestor
         </span>
       );
     }
     if (p.status === 'APPROVED') {
       return (
         <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-blue-500/15 text-blue-700 border border-blue-500/30 flex items-center gap-1 w-max">
-          <ShieldCheck size={12} /> Alçada Aprovada
+          <ShieldCheck size={12} /> Aprovado pelo gestor
         </span>
       );
     }
@@ -407,11 +407,11 @@ export default function PayablePage() {
                           {Number(p.amount) >= 5000 && p.status !== 'PAID' && (
                             p.payment_account?.includes('APPROVED') ? (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-blue-500/10 text-blue-700 border border-blue-500/20">
-                                <ShieldCheck size={10} /> Alçada Aprovada
+                                <ShieldCheck size={10} /> Aprovado pelo gestor
                               </span>
                             ) : (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/15 text-amber-800 border border-amber-500/30">
-                                <ShieldCheck size={10} /> Exige Alçada
+                                <ShieldCheck size={10} /> Acima de R$ 5.000 (pede gestor)
                               </span>
                             )
                           )}

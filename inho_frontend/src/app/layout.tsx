@@ -4,23 +4,24 @@ import { AuthProvider } from '@/lib/AuthContext';
 
 export const metadata: Metadata = {
   title: {
-    default: 'INHO – Gestão Financeira e Impacto Social Global',
-    template: '%s | INHO',
+    default: 'Orbe INHO – Sistema 100% na Nuvem',
+    template: '%s | Orbe INHO',
   },
   description:
-    'Plataforma de gestão financeira de alta disponibilidade, projetada para impacto social global. Transparência, segurança e tecnologia de ponta.',
-  keywords: ['INHO', 'finanças', 'impacto social', 'gestão financeira', 'fintech', 'global'],
-  authors: [{ name: 'INHO Team' }],
+    'Plataforma de gestão empresarial, financeiro, cooperativismo, PDV e IA própria 100% na nuvem (sem instalar programas locais).',
+  manifest: '/manifest.webmanifest',
+  keywords: ['INHO', 'Orbe Systems', 'gestão financeira', 'ERP na nuvem', 'OrBrick IA'],
+  authors: [{ name: 'Orbe Systems' }],
   openGraph: {
     type: 'website',
     locale: 'pt_BR',
-    siteName: 'INHO',
-    title: 'INHO – Gestão Financeira e Impacto Social Global',
-    description: 'Plataforma de gestão financeira de alta disponibilidade para impacto social global.',
+    siteName: 'Orbe INHO',
+    title: 'Orbe INHO – Sistema 100% na Nuvem',
+    description: 'Sistema de gestão financeira, cadastros e Orbe IA 100% na nuvem (sem instalar).',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'INHO – Gestão Financeira e Impacto Social Global',
+    title: 'Orbe INHO – Sistema 100% na Nuvem',
   },
   robots: { index: true, follow: true },
   metadataBase: new URL(process.env.NEXT_PUBLIC_BASE_URL || 'https://inho.orbesystems.com.br'),
@@ -31,11 +32,21 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="pt-BR" className="scroll-smooth" data-scroll-behavior="smooth" suppressHydrationWarning>
       <head>
         <link rel="icon" href="/favicon.ico" />
+        <meta name="theme-color" content="#9A6F0B" />
       </head>
       <body className="bg-inho-black text-inho-text font-sans antialiased" suppressHydrationWarning>
-        <AuthProvider>
-          {children}
-        </AuthProvider>
+        <AuthProvider>{children}</AuthProvider>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `
+              if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+                window.addEventListener('load', function () {
+                  navigator.serviceWorker.register('/sw.js').catch(function () {});
+                });
+              }
+            `,
+          }}
+        />
       </body>
     </html>
   );
