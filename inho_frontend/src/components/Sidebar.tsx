@@ -226,6 +226,7 @@ export default function Sidebar({ mobileOpen = false, setMobileOpen = () => {} }
                 { label: 'Agendar', href: '/dashboard/billing/schedule' },
                 { label: 'Boletos', href: '/dashboard/billing/boletos' },
                 { label: 'NFS-e', href: '/dashboard/billing/nfse' },
+                { label: 'Repasse de Despesas', href: '/dashboard/billing/recharges' },
               ].map((item) => (
                 <Link
                   key={item.href}

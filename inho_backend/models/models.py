@@ -906,6 +906,72 @@ class EntityFile(Base):
     )
 
 
+# ── Cobrança de Despesas Repassáveis (Rateio + Vínculo de NF) ──────
+class ExpenseRecharge(Base):
+    """
+    Cobrança de despesas operacionais (AWS, luz etc.) contra o CNPJ de um cliente/cooperativa.
+    Fluxo: AWAITING_INVOICE -> INVOICED (NF no CNPJ do tomador) -> RELEASED (gera BillingInvoice/PIX).
+    `status` é String (não Enum nativo) para não exigir tipo ENUM no PostgreSQL de produção.
+    """
+    __tablename__ = "expense_recharges"
+
+    id               = Column(DB_UUID, primary_key=True, default=lambda: str(uuid.uuid4()))
+    business_id      = Column(DB_UUID, ForeignKey("businesses.id", ondelete="CASCADE"), nullable=False)
+    crm_contact_id   = Column(DB_UUID, ForeignKey("crm_contacts.id", ondelete="RESTRICT"), nullable=False)
+    title            = Column(String(255), nullable=False)
+    notes            = Column(Text, nullable=True)
+    status           = Column(String(30), nullable=False, default="AWAITING_INVOICE")
+    total_amount     = Column(Numeric(precision=20, scale=8), nullable=False, default=0)
+    due_date         = Column(DateTime(timezone=True), nullable=False)
+    competence_date  = Column(DateTime(timezone=True), nullable=True)
+
+    # Nota fiscal emitida contra o CNPJ do tomador (obrigatória antes da liberação)
+    nf_number        = Column(String(60), nullable=True)
+    nf_key           = Column(String(44), nullable=True)
+    nf_tomador_cnpj  = Column(String(20), nullable=True)
+    nf_amount        = Column(Numeric(precision=20, scale=8), nullable=True)
+    nf_issued_at     = Column(DateTime(timezone=True), nullable=True)
+    nf_file_url      = Column(Text, nullable=True)
+
+    billing_invoice_id = Column(DB_UUID, nullable=True)
+    created_by_id    = Column(String(36), nullable=True)
+    created_by_name  = Column(String(255), nullable=True)
+    released_by_name = Column(String(255), nullable=True)
+    released_at      = Column(DateTime(timezone=True), nullable=True)
+
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc),
+                        onupdate=lambda: datetime.now(timezone.utc), nullable=False)
+
+    __table_args__ = (
+        Index("ix_expense_recharges_business_status", "business_id", "status"),
+        Index("ix_expense_recharges_contact", "crm_contact_id"),
+    )
+
+
+class ExpenseRechargeItem(Base):
+    __tablename__ = "expense_recharge_items"
+
+    id            = Column(DB_UUID, primary_key=True, default=lambda: str(uuid.uuid4()))
+    business_id   = Column(DB_UUID, ForeignKey("businesses.id", ondelete="CASCADE"), nullable=False)
+    recharge_id   = Column(DB_UUID, ForeignKey("expense_recharges.id", ondelete="CASCADE"), nullable=False)
+    description   = Column(String(255), nullable=False)
+    supplier_name = Column(String(255), nullable=True)
+    origin_amount = Column(Numeric(precision=20, scale=8), nullable=False)
+    share_mode    = Column(String(10), nullable=False, default="PERCENT")  # PERCENT | FIXED
+    share_value   = Column(Numeric(precision=20, scale=8), nullable=False)
+    charged_amount = Column(Numeric(precision=20, scale=8), nullable=False)
+    proof_filename = Column(String(500), nullable=True)
+    proof_file_url = Column(Text, nullable=False)  # comprovante de origem obrigatório
+
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+    __table_args__ = (
+        Index("ix_expense_recharge_items_recharge", "recharge_id"),
+        Index("ix_expense_recharge_items_business", "business_id"),
+    )
+
+
 # ── Recurrence (Faturamento Recorrente / Assinaturas) ─────────────
 class RecurrenceFrequency(str, enum.Enum):
     DAILY   = "DAILY"

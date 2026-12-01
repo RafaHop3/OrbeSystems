@@ -65,9 +65,9 @@ export default function CooperativaInho() {
     phone: '',
     bank_details: '',
     cep: '',
+    endereco: '',
     numero: '',
     complemento: '',
-    endereco: '',
     bairro: '',
     cidade: '',
     uf: '',
@@ -110,14 +110,20 @@ export default function CooperativaInho() {
       phone: coop.phone || '',
       bank_details: coop.bank_details || '',
       cep: coop.zip_code || '',
+      endereco: coop.street || coop.address || '',
       numero: coop.number || '',
       complemento: coop.complement || '',
-      endereco: coop.street || coop.address || '',
       bairro: coop.neighborhood || '',
       cidade: coop.city || '',
       uf: coop.state || '',
       nis: coop.nis || '',
       matricula: coop.matricula || '',
+
+
+
+
+
+
       status: coop.status || 'ATIVO',
       phones:
         coop.phones && coop.phones.length > 0

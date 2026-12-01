@@ -2110,3 +2110,66 @@ export const notesFeedbackApi = {
 
   list: () => apiFetch<UIFeedbackItem[]>('/api/v1/notes/feedback'),
 };
+
+
+// ── Cobrança de Despesas Repassáveis (Rateio + Vínculo de NF) — Manual 45 ──
+export interface RechargeItemIn {
+  description: string;
+  supplier_name?: string;
+  origin_amount: number;
+  share_mode: 'PERCENT' | 'FIXED';
+  share_value: number;
+  proof_filename?: string;
+  proof_file_url: string;
+}
+
+export interface RechargeOut {
+  id: string;
+  crm_contact_id: string;
+  title: string;
+  notes?: string | null;
+  status: 'AWAITING_INVOICE' | 'INVOICED' | 'RELEASED' | 'CANCELLED';
+  total_amount: number | string;
+  due_date: string;
+  nf_number?: string | null;
+  nf_tomador_cnpj?: string | null;
+  nf_amount?: number | string | null;
+  billing_invoice_id?: string | null;
+  created_by_name?: string | null;
+  created_at: string;
+  items: Array<RechargeItemIn & { id: string; charged_amount: number | string }>;
+}
+
+export const rechargesApi = {
+  list: () => apiFetch<RechargeOut[]>('/api/v1/recharges/'),
+  create: (payload: {
+    crm_contact_id: string;
+    title: string;
+    notes?: string;
+    due_date: string;
+    items: RechargeItemIn[];
+  }) => apiFetch<RechargeOut>('/api/v1/recharges/', { method: 'POST', body: JSON.stringify(payload) }),
+  attachInvoice: (
+    id: string,
+    payload: { nf_number: string; nf_tomador_cnpj: string; nf_amount: number; nf_key?: string; nf_file_url?: string }
+  ) =>
+    apiFetch<RechargeOut>(`/api/v1/recharges/${encodeURIComponent(id)}/invoice`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  release: (id: string) =>
+    apiFetch<RechargeOut>(`/api/v1/recharges/${encodeURIComponent(id)}/release`, { method: 'POST' }),
+  cancel: (id: string) =>
+    apiFetch<RechargeOut>(`/api/v1/recharges/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
+  /** Abre o dossiê (HTML imprimível) autenticado em nova aba. */
+  openDossier: async (id: string) => {
+    const token = auth.getAccessToken();
+    const res = await fetch(`${BASE_URL}/api/v1/recharges/${encodeURIComponent(id)}/dossier`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      credentials: 'include',
+    });
+    if (!res.ok) throw new Error('Não foi possível gerar o dossiê desta cobrança.');
+    const blob = new Blob([await res.text()], { type: 'text/html;charset=utf-8' });
+    window.open(URL.createObjectURL(blob), '_blank', 'noopener');
+  },
+};

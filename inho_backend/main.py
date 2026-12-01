@@ -17,7 +17,7 @@ from keep_alive import start_keep_alive, stop_keep_alive
 from routers import (
     auth, users, audit, contracts, sales_orders, pdv, admin, pco, businesses, billing, ghost_engine, crm
 )
-from routers import cooperados, categories, notes, recurrences, accounting, reports, settings as settings_router, open_finance, terminal, copilot, orbejobs, turismo
+from routers import cooperados, categories, notes, recurrences, accounting, reports, settings as settings_router, open_finance, terminal, copilot, orbejobs, turismo, recharges
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(name)s | %(message)s")
 logger = logging.getLogger("inho")
@@ -153,6 +153,20 @@ async def lifespan(app: FastAPI):
             "CREATE TABLE IF NOT EXISTS inho.turismo_group_members (id UUID PRIMARY KEY, business_id UUID NOT NULL REFERENCES inho.businesses(id) ON DELETE CASCADE, group_id UUID NOT NULL REFERENCES inho.turismo_groups(id) ON DELETE CASCADE, member_name VARCHAR(200) NOT NULL, document_masked VARCHAR(40), room_number VARCHAR(20), room_type VARCHAR(40) NOT NULL DEFAULT 'DUPLO', amount_paid_brl NUMERIC(15,2) NOT NULL DEFAULT 0, amount_due_brl NUMERIC(15,2) NOT NULL DEFAULT 0, payment_status VARCHAR(30) NOT NULL DEFAULT 'PENDING', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())",
             "CREATE TABLE IF NOT EXISTS inho.turismo_channel_configs (id UUID PRIMARY KEY, business_id UUID NOT NULL UNIQUE REFERENCES inho.businesses(id) ON DELETE CASCADE, whatsapp_enabled BOOLEAN NOT NULL DEFAULT TRUE, instagram_enabled BOOLEAN NOT NULL DEFAULT FALSE, instagram_page_id VARCHAR(100), encrypted_instagram_token TEXT, telegram_enabled BOOLEAN NOT NULL DEFAULT FALSE, encrypted_telegram_bot_token TEXT, telegram_vip_channel_id VARCHAR(100), ai_first_enabled BOOLEAN NOT NULL DEFAULT TRUE, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())",
             "CREATE TABLE IF NOT EXISTS inho.turismo_channel_messages (id UUID PRIMARY KEY, business_id UUID NOT NULL REFERENCES inho.businesses(id) ON DELETE CASCADE, channel VARCHAR(20) NOT NULL, sender_ref VARCHAR(120) NOT NULL, direction VARCHAR(15) NOT NULL, message_text TEXT NOT NULL, handled_by VARCHAR(20) NOT NULL DEFAULT 'AI_FIRST', escalation_trigger VARCHAR(60), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())",
+            "CREATE TABLE IF NOT EXISTS inho.expense_recharges (id UUID PRIMARY KEY, business_id UUID NOT NULL REFERENCES inho.businesses(id) ON DELETE CASCADE, crm_contact_id UUID NOT NULL REFERENCES inho.crm_contacts(id) ON DELETE RESTRICT, title VARCHAR(255) NOT NULL, notes TEXT, status VARCHAR(30) NOT NULL DEFAULT 'AWAITING_INVOICE', total_amount NUMERIC(20,8) NOT NULL DEFAULT 0, due_date TIMESTAMPTZ NOT NULL, competence_date TIMESTAMPTZ, nf_number VARCHAR(60), nf_key VARCHAR(44), nf_tomador_cnpj VARCHAR(20), nf_amount NUMERIC(20,8), nf_issued_at TIMESTAMPTZ, nf_file_url TEXT, billing_invoice_id UUID, created_by_id VARCHAR(36), created_by_name VARCHAR(255), released_by_name VARCHAR(255), released_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())",
+            "CREATE TABLE IF NOT EXISTS inho.expense_recharge_items (id UUID PRIMARY KEY, business_id UUID NOT NULL REFERENCES inho.businesses(id) ON DELETE CASCADE, recharge_id UUID NOT NULL REFERENCES inho.expense_recharges(id) ON DELETE CASCADE, description VARCHAR(255) NOT NULL, supplier_name VARCHAR(255), origin_amount NUMERIC(20,8) NOT NULL, share_mode VARCHAR(10) NOT NULL DEFAULT 'PERCENT', share_value NUMERIC(20,8) NOT NULL, charged_amount NUMERIC(20,8) NOT NULL, proof_filename VARCHAR(500), proof_file_url TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())",
+            "CREATE INDEX IF NOT EXISTS ix_expense_recharges_business_status ON inho.expense_recharges (business_id, status)",
+            "CREATE INDEX IF NOT EXISTS ix_expense_recharges_contact ON inho.expense_recharges (crm_contact_id)",
+            "CREATE INDEX IF NOT EXISTS ix_expense_recharge_items_recharge ON inho.expense_recharge_items (recharge_id)",
+            "CREATE INDEX IF NOT EXISTS ix_expense_recharge_items_business ON inho.expense_recharge_items (business_id)",
+            "ALTER TABLE inho.expense_recharges ENABLE ROW LEVEL SECURITY",
+            "ALTER TABLE inho.expense_recharge_items ENABLE ROW LEVEL SECURITY",
+            "GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE inho.expense_recharges TO authenticated",
+            "GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE inho.expense_recharge_items TO authenticated",
+            "DROP POLICY IF EXISTS tenant_isolation_expense_recharges ON inho.expense_recharges",
+            "CREATE POLICY tenant_isolation_expense_recharges ON inho.expense_recharges FOR ALL TO authenticated USING (inho.can_access_business(business_id)) WITH CHECK (inho.can_access_business(business_id))",
+            "DROP POLICY IF EXISTS tenant_isolation_expense_recharge_items ON inho.expense_recharge_items",
+            "CREATE POLICY tenant_isolation_expense_recharge_items ON inho.expense_recharge_items FOR ALL TO authenticated USING (inho.can_access_business(business_id)) WITH CHECK (inho.can_access_business(business_id))",
             "CREATE TABLE IF NOT EXISTS inho.turismo_club_subscriptions (id UUID PRIMARY KEY, business_id UUID NOT NULL REFERENCES inho.businesses(id) ON DELETE CASCADE, member_name VARCHAR(200) NOT NULL, member_email VARCHAR(255) NOT NULL, telegram_chat_id VARCHAR(100), stripe_subscription_id VARCHAR(120), plan_price_brl NUMERIC(10,2) NOT NULL DEFAULT 49.90, discount_pct NUMERIC(5,2) NOT NULL DEFAULT 50.0, status VARCHAR(30) NOT NULL DEFAULT 'ACTIVE', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())",
         ])
     for stmt in startup_stmts:
@@ -386,6 +400,7 @@ app.include_router(terminal.router)
 app.include_router(copilot.router)
 app.include_router(orbejobs.router)
 app.include_router(turismo.router, prefix="/api/v1")
+app.include_router(recharges.router)   # /api/v1/recharges
 
 @app.post("/api/v1/webhooks/banking/{provider}", tags=["Banking Webhooks"])
 async def banking_webhook_entry(

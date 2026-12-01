@@ -188,6 +188,7 @@ function ContactsContent() {
                 crmApi.getContacts(activeTab === 'ALL' ? undefined : activeTab),
                 cooperadosApi.listProjects().catch(() => [] as string[]),
             ]);
+            setContacts(data);
             const merged = Array.from(
                 new Set([
                     ...projs,
@@ -195,7 +196,6 @@ function ContactsContent() {
                 ])
             ).sort((a, b) => a.localeCompare(b, 'pt-BR'));
             setProjectOptions(merged);
-            setContacts(data);
         } catch (err) {
             console.error(err);
         } finally {
@@ -482,26 +482,6 @@ function ContactsContent() {
 
     const handleLookupCep = async () => {
         await lookupAndApplyContactCep(formData.zip_code || '', false);
-        return;
-        const clean = (formData.zip_code || '').replace(/\D/g, '');
-        if (clean.length !== 8) {
-            alert('Informe um CEP com 8 dígitos.');
-            return;
-        }
-        setLoadingCep(true);
-        try {
-            const data = await crmApi.lookupCep(clean);
-            setFormData((prev) => ({
-                ...prev,
-                address: data.street || prev.address,
-                city: data.city || prev.city,
-                state: data.state || prev.state,
-            }));
-        } catch (err: any) {
-            alert(err?.message || 'Não foi possível consultar o CEP.');
-        } finally {
-            setLoadingCep(false);
-        }
     };
 
     const handleSaveContact = async (e: React.FormEvent) => {
@@ -1012,78 +992,79 @@ function ContactsContent() {
                                             className="w-full bg-white border border-inho-border rounded-xl px-3.5 py-2.5 text-sm text-[#0F172A] focus:outline-none focus:border-neon-cyan"
                                         />
                                     </div>
-                                    {(formMode === 'COMPLETE' || formData.category === 'COOPERADO' || formData.category === 'PARTNER') && (
-                                      <>
-                                        <div>
-                                          <label className="block text-[11px] font-bold text-inho-muted uppercase tracking-wider mb-1">Nº da Identidade (RG)</label>
-                                          <input
-                                            type="text"
-                                            value={formData.identity_number || ''}
-                                            onChange={(e) => setFormData({ ...formData, identity_number: e.target.value })}
-                                            placeholder="Ex.: 1234567890"
-                                            className="w-full bg-white border border-inho-border rounded-xl px-3.5 py-2.5 text-sm text-[#0F172A] focus:outline-none focus:border-neon-cyan"
-                                          />
-                                        </div>
-                                        <div>
-                                          <label className="block text-[11px] font-bold text-inho-muted uppercase tracking-wider mb-1">Órgão Emissor / UF</label>
-                                          <select
-                                            aria-label="Órgão Emissor / UF"
-                                            value={
-                                              customIssuerMode
-                                                ? '__OUTRO__'
-                                                : (IDENTITY_ISSUER_OPTIONS as readonly string[]).includes(formData.identity_issuer || '')
-                                                ? formData.identity_issuer
-                                                : formData.identity_issuer
-                                                ? '__OUTRO__'
-                                                : ''
-                                            }
-                                            onChange={(e) => {
-                                              const v = e.target.value;
-                                              if (v === '__OUTRO__') {
-                                                setCustomIssuerMode(true);
-                                                if ((IDENTITY_ISSUER_OPTIONS as readonly string[]).includes(formData.identity_issuer || '')) {
-                                                  setFormData((prev) => ({ ...prev, identity_issuer: '' }));
-                                                }
-                                              } else {
-                                                setCustomIssuerMode(false);
-                                                setFormData((prev) => ({ ...prev, identity_issuer: v }));
+                                      {(formMode === 'COMPLETE' || formData.category === 'COOPERADO' || formData.category === 'PARTNER') && (
+                                        <>
+                                          <div>
+                                            <label className="block text-[11px] font-bold text-inho-muted uppercase tracking-wider mb-1">Nº da Identidade (RG)</label>
+                                            <input
+                                              type="text"
+                                              value={formData.identity_number || ''}
+                                              onChange={(e) => setFormData({ ...formData, identity_number: e.target.value })}
+                                              placeholder="Ex.: 1234567890"
+                                              className="w-full bg-white border border-inho-border rounded-xl px-3.5 py-2.5 text-sm text-[#0F172A] focus:outline-none focus:border-neon-cyan"
+                                            />
+                                          </div>
+                                          <div>
+                                            <label className="block text-[11px] font-bold text-inho-muted uppercase tracking-wider mb-1">Órgão Emissor / UF</label>
+                                            <select
+                                              aria-label="Órgão Emissor / UF"
+                                              value={
+                                                customIssuerMode
+                                                  ? '__OUTRO__'
+                                                  : (IDENTITY_ISSUER_OPTIONS as readonly string[]).includes(formData.identity_issuer || '')
+                                                  ? formData.identity_issuer
+                                                  : formData.identity_issuer
+                                                  ? '__OUTRO__'
+                                                  : ''
                                               }
-                                            }}
-                                            className="w-full bg-white border border-inho-border rounded-xl px-3.5 py-2.5 text-sm text-[#0F172A] font-semibold focus:outline-none focus:border-neon-cyan"
-                                          >
-                                            {IDENTITY_ISSUER_OPTIONS.map((opt) => (
-                                              <option key={opt} value={opt}>{opt}</option>
-                                            ))}
-                                            <option value="">— Não informado —</option>
-                                            <option value="__OUTRO__">Outro... (digitar órgão/UF)</option>
-                                          </select>
-                                          <input
-                                            type="text"
-                                            value={formData.identity_issuer || ''}
-                                            onChange={(e) => setFormData({ ...formData, identity_issuer: e.target.value })}
-                                            placeholder="Digite o órgão emissor e UF (ex.: SSP/MG)"
-                                            style={{ display: customIssuerMode ? 'block' : 'none', marginTop: '6px' }}
-                                            className="w-full bg-white border border-inho-border rounded-xl px-3.5 py-2.5 text-sm text-[#0F172A] focus:outline-none focus:border-neon-cyan"
-                                          />
-                                        </div>
-                                        <div>
-                                          <label className="block text-[11px] font-bold text-inho-muted uppercase tracking-wider mb-1">Projeto ao qual pertence</label>
-                                          <input
-                                            type="text"
-                                            list="contacts-projects-datalist"
-                                            value={formData.project_name || ''}
-                                            onChange={(e) => setFormData((prev) => ({ ...prev, project_name: e.target.value }))}
-                                            placeholder="Digite ou selecione um projeto..."
-                                            className="w-full bg-white border border-inho-border rounded-xl px-3.5 py-2.5 text-sm text-[#0F172A] focus:outline-none focus:border-neon-cyan"
-                                          />
-                                          <datalist id="contacts-projects-datalist">
-                                            {projectOptions.map((p) => (
-                                              <option key={p} value={p} />
-                                            ))}
-                                          </datalist>
-                                        </div>
-                                      </>
-                                    )}
+                                              onChange={(e) => {
+                                                const v = e.target.value;
+                                                if (v === '__OUTRO__') {
+                                                  setCustomIssuerMode(true);
+                                                  if ((IDENTITY_ISSUER_OPTIONS as readonly string[]).includes(formData.identity_issuer || '')) {
+                                                    setFormData((prev) => ({ ...prev, identity_issuer: '' }));
+                                                  }
+                                                } else {
+                                                  setCustomIssuerMode(false);
+                                                  setFormData((prev) => ({ ...prev, identity_issuer: v }));
+                                                }
+                                              }}
+                                              className="w-full bg-white border border-inho-border rounded-xl px-3.5 py-2.5 text-sm text-[#0F172A] font-semibold focus:outline-none focus:border-neon-cyan"
+                                            >
+                                              {IDENTITY_ISSUER_OPTIONS.map((opt) => (
+                                                <option key={opt} value={opt}>{opt}</option>
+                                              ))}
+                                              <option value="">— Não informado —</option>
+                                              <option value="__OUTRO__">Outro... (digitar órgão/UF)</option>
+                                            </select>
+                                            {customIssuerMode && (
+                                              <input
+                                                type="text"
+                                                value={formData.identity_issuer || ''}
+                                                onChange={(e) => setFormData((prev) => ({ ...prev, identity_issuer: e.target.value }))}
+                                                placeholder="Digite o órgão emissor e UF (ex.: SSP/MG)"
+                                                className="mt-1.5 w-full bg-white border border-inho-border rounded-xl px-3.5 py-2 text-sm text-[#0F172A] focus:outline-none focus:border-neon-cyan"
+                                              />
+                                            )}
+                                          </div>
+                                          <div>
+                                            <label className="block text-[11px] font-bold text-inho-muted uppercase tracking-wider mb-1">Projeto ao qual pertence</label>
+                                            <input
+                                              type="text"
+                                              list="contacts-projects-datalist"
+                                              value={formData.project_name || ''}
+                                              onChange={(e) => setFormData((prev) => ({ ...prev, project_name: e.target.value }))}
+                                              placeholder="Digite ou selecione um projeto..."
+                                              className="w-full bg-white border border-inho-border rounded-xl px-3.5 py-2.5 text-sm text-[#0F172A] focus:outline-none focus:border-neon-cyan"
+                                            />
+                                            <datalist id="contacts-projects-datalist">
+                                              {projectOptions.map((p) => (
+                                                <option key={p} value={p} />
+                                              ))}
+                                            </datalist>
+                                          </div>
+                                        </>
+                                      )}
 
                                 </div>
 
@@ -1422,9 +1403,10 @@ function ContactsContent() {
                                                         lookupAndApplyContactCep(digits, true);
                                                     }
                                                 }}
-                                                onBlur={() => {
-                                                    if ((formData.zip_code || '').replace(/\D/g, '').length === 8) {
-                                                        handleLookupCep();
+                                                onBlur={(e) => {
+                                                    const digits = (e.target.value || '').replace(/\D/g, '');
+                                                    if (digits.length === 8 && digits !== lastAutoCepRef.current) {
+                                                        lookupAndApplyContactCep(digits, true);
                                                     }
                                                 }}
                                                 placeholder="00000-000"
@@ -1441,26 +1423,36 @@ function ContactsContent() {
                                             </button>
                                         </div>
                                     </div>
-                                    <div className="md:col-span-2">
-                                        <label className="block text-[10px] text-inho-muted uppercase font-bold mb-0.5">
-                                            Logradouro / Endereço
-                                        </label>
-                                        <input
-                                            type="text"
-                                            value={formData.address || ''}
-                                            onChange={(e) => setFormData((prev) => ({ ...prev, address: e.target.value, street: e.target.value }))}
-                                            placeholder="Rua / Avenida"
-                                            className="w-full bg-white border border-inho-border rounded-lg px-2.5 py-2 text-xs text-[#0F172A]"
-                                        />
-                                        <div className="grid grid-cols-2 gap-2 mt-2">
+                                    <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-4 gap-2">
+                                        <div className="md:col-span-2">
+                                            <label className="block text-[10px] text-inho-muted uppercase font-bold mb-0.5">
+                                                Logradouro
+                                            </label>
+                                            <input
+                                                type="text"
+                                                value={formData.address || ''}
+                                                onChange={(e) => setFormData((prev) => ({ ...prev, address: e.target.value, street: e.target.value }))}
+                                                placeholder="Rua / Avenida"
+                                                className="w-full bg-white border border-inho-border rounded-lg px-2.5 py-2 text-xs text-[#0F172A]"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="block text-[10px] text-inho-muted uppercase font-bold mb-0.5">
+                                                Número
+                                            </label>
                                             <input
                                                 ref={contactNumeroRef}
                                                 type="text"
                                                 value={formData.number || ''}
                                                 onChange={(e) => setFormData((prev) => ({ ...prev, number: e.target.value }))}
-                                                placeholder="Número"
+                                                placeholder="Nº"
                                                 className="w-full bg-white border border-inho-border rounded-lg px-2.5 py-2 text-xs text-[#0F172A]"
                                             />
+                                        </div>
+                                        <div>
+                                            <label className="block text-[10px] text-inho-muted uppercase font-bold mb-0.5">
+                                                Bairro
+                                            </label>
                                             <input
                                                 type="text"
                                                 value={formData.neighborhood || ''}
@@ -1469,9 +1461,6 @@ function ContactsContent() {
                                                 className="w-full bg-white border border-inho-border rounded-lg px-2.5 py-2 text-xs text-[#0F172A]"
                                             />
                                         </div>
-                                        <input type="hidden"
-                                            className="w-full bg-white border border-inho-border rounded-lg px-2.5 py-2 text-xs text-[#0F172A]"
-                                        />
                                     </div>
                                     <div className="grid grid-cols-3 gap-1.5">
                                         <div className="col-span-2">
