@@ -31,7 +31,7 @@ USER appuser
 EXPOSE 8000
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=15s --retries=3 \
-    CMD curl -f http://localhost:8000/health || exit 1
+    CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health', timeout=8).status == 200 else 1)"
 
 # Start the ASGI server (Alembic disabled; using create_all)
 CMD ["sh", "-c", "uvicorn main:app --host 0.0.0.0 --port ${PORT:=8000} --workers 1"]
