@@ -2,9 +2,9 @@
   "bomFormat": "CycloneDX",
   "specVersion": "1.4",
   "version": 1,
-  "serialNumber": "urn:uuid:7ac6f056-12e2-4906-922c-f8031cbf1ed8",
+  "serialNumber": "urn:uuid:d5829480-28f6-447e-9c16-de78dea7599a",
   "metadata": {
-    "timestamp": "2026-12-01T13:40:05.882203+00:00",
+    "timestamp": "2026-12-01T21:49:59.675993+00:00",
     "component": {
       "type": "application",
       "name": "orbe-systems-api",
@@ -535,8 +535,8 @@
     {
       "type": "library",
       "name": "docutils",
-      "version": "0.23",
-      "purl": "pkg:pypi/docutils@0.23",
+      "version": "0.23.1",
+      "purl": "pkg:pypi/docutils@0.23.1",
       "licenses": [
         {
           "license": {
@@ -553,7 +553,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6c365a97b8eb34eeb808537552a85df06342cb63cddba5b70f2cb6f1657b75ae"
+          "content": "2ca7b83cc681da2994777d9ff3c6c320a4093c26cdae561c7a3f274d1c2688a0"
         }
       ]
     },
