@@ -260,7 +260,7 @@ class CRMContactBase(BaseModel):
         # Alias do frontend: COOPERADO == PARTNER (sócio/cooperado)
         return "PARTNER" if isinstance(v, str) and v.upper() == "COOPERADO" else v
 
-    @field_validator("email", "document", "phone", "bank_details", "notes", "birth_date", "identity_number", "identity_issuer", "filiation", "mother_name", "father_name", "bank_code", "bank_name", "bank_agency", "bank_account", "bank_account_type", "pix_key_type", "pix_key", mode="before")
+    @field_validator("email", "document", "phone", "bank_details", "notes", "birth_date", "identity_number", "identity_issuer", "project_name", "nis", "correios_matricula", "address", "street", "number", "complement", "neighborhood", "city", "state", "zip_code", "filiation", "mother_name", "father_name", "bank_code", "bank_name", "bank_agency", "bank_account", "bank_account_type", "pix_key_type", "pix_key", mode="before")
     @classmethod
     def _empty_to_none(cls, v):
         return None if isinstance(v, str) and not v.strip() else v
@@ -279,6 +279,7 @@ class CRMContactBase(BaseModel):
     contact_person:         Optional[str] = None
     nis:                    Optional[str] = None
     correios_matricula:     Optional[str] = None
+    project_name:           Optional[str] = None
 
     # Address fields (spec §2.2)
     address:      Optional[str] = None
@@ -351,6 +352,7 @@ class CRMContactUpdate(BaseModel):
     person_type:  Optional[str] = None
     nis:          Optional[str] = None
     correios_matricula: Optional[str] = None
+    project_name: Optional[str] = None
     municipal_registration: Optional[str] = None
     state_registration: Optional[str] = None
     website:      Optional[str] = None
@@ -375,7 +377,7 @@ class CRMContactUpdate(BaseModel):
     def _upd_category_alias(cls, v):
         return "PARTNER" if isinstance(v, str) and v.upper() == "COOPERADO" else v
 
-    @field_validator("email", "document", "phone", "bank_details", "notes", "birth_date", "identity_number", "identity_issuer", "filiation", "mother_name", "father_name", "bank_code", "bank_name", "bank_agency", "bank_account", "bank_account_type", "pix_key_type", "pix_key", mode="before")
+    @field_validator("email", "document", "phone", "bank_details", "notes", "birth_date", "identity_number", "identity_issuer", "project_name", "nis", "correios_matricula", "address", "street", "number", "complement", "neighborhood", "city", "state", "zip_code", "filiation", "mother_name", "father_name", "bank_code", "bank_name", "bank_agency", "bank_account", "bank_account_type", "pix_key_type", "pix_key", mode="before")
     @classmethod
     def _upd_empty_to_none(cls, v):
         return None if isinstance(v, str) and not v.strip() else v

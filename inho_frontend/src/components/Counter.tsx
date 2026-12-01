@@ -17,7 +17,7 @@ export default function Counter({
   duration = 2000,
   decimals = 0
 }: CounterProps) {
-  const [count, setCount] = useState(0);
+  const [count, setCount] = useState(end);
   const ref = useRef<HTMLSpanElement>(null);
   const observed = useRef(false);
 
@@ -32,7 +32,8 @@ export default function Counter({
             const elapsed = now - startTime;
             const progress = Math.min(elapsed / duration, 1);
             const eased = 1 - Math.pow(1 - progress, 3); // ease-out-cubic
-            setCount(eased * end);
+            const startVal = end > 1 ? end * 0.7 : end;
+            setCount(startVal + (end - startVal) * eased);
             if (progress < 1) requestAnimationFrame(tick);
           };
 

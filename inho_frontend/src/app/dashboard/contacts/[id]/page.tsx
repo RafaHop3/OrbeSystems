@@ -14,6 +14,8 @@ import {
     ContactBankAccountEntry,
     BRAZILIAN_BANKS_CATALOG,
     resolveBankNameByCode,
+    cooperadosApi,
+    IDENTITY_ISSUER_OPTIONS,
 } from '@/lib/api';
 
 const TABS = [
@@ -69,6 +71,11 @@ export default function ContactProfilePage({ params }: { params: Promise<{ id: s
     const [category, setCategory] = useState<CRMContactOut['category']>('CUSTOMER');
     const [document, setDocument] = useState('');
     const [birthDate, setBirthDate] = useState('');
+    const [identityNumber, setIdentityNumber] = useState('');
+    const [identityIssuer, setIdentityIssuer] = useState('SSP/RS');
+    const [customIssuerMode, setCustomIssuerMode] = useState(false);
+    const [projectName, setProjectName] = useState('');
+    const [projectOptions, setProjectOptions] = useState<string[]>([]);
     const [filiation, setFiliation] = useState('');
     const [motherName, setMotherName] = useState('');
     const [fatherName, setFatherName] = useState('');
@@ -84,16 +91,23 @@ export default function ContactProfilePage({ params }: { params: Promise<{ id: s
     const loadDossie = async () => {
         setLoading(true);
         try {
-            const [c, tl] = await Promise.all([
+            const [c, tl, projs] = await Promise.all([
                 crmApi.getContact(id),
                 crmApi.getContactTimeline(id).catch(() => null),
+                cooperadosApi.listProjects().catch(() => [] as string[]),
             ]);
+            setProjectOptions(projs);
             setContact(c);
             setTimeline(tl);
             setName(c.name || '');
             setCategory(c.category || 'CUSTOMER');
             setDocument(c.document || '');
             setBirthDate(c.birth_date || '');
+            setIdentityNumber(c.identity_number || '');
+            const iss = (c.identity_issuer || '').trim();
+            setIdentityIssuer(iss || 'SSP/RS');
+            setCustomIssuerMode(Boolean(iss && !(IDENTITY_ISSUER_OPTIONS as readonly string[]).includes(iss)));
+            setProjectName(c.project_name || '');
             setFiliation(c.filiation || '');
             setMotherName(c.mother_name || '');
             setFatherName(c.father_name || '');
@@ -167,6 +181,9 @@ export default function ContactProfilePage({ params }: { params: Promise<{ id: s
                 category,
                 document: document || undefined,
                 birth_date: birthDate || undefined,
+                identity_number: identityNumber || undefined,
+                identity_issuer: identityIssuer.trim() || undefined,
+                project_name: projectName.trim() || undefined,
                 filiation: combinedFiliation,
                 mother_name: motherName || undefined,
                 father_name: fatherName || undefined,
@@ -313,6 +330,84 @@ export default function ContactProfilePage({ params }: { params: Promise<{ id: s
                                                     placeholder="Filiação materna e paterna"
                                                     className="w-full bg-white border border-inho-border rounded-xl px-3.5 py-2.5 text-sm text-[#0F172A]"
                                                 />
+                                            </div>
+                                        </div>
+
+                                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                            <div>
+                                                <label className="block text-[10px] uppercase text-inho-muted font-bold tracking-wider mb-1">
+                                                    Nº da Identidade (RG)
+                                                </label>
+                                                <input
+                                                    type="text"
+                                                    value={identityNumber}
+                                                    onChange={(e) => setIdentityNumber(e.target.value)}
+                                                    placeholder="Ex.: 1234567890"
+                                                    className="w-full bg-white border border-inho-border rounded-xl px-3.5 py-2.5 text-sm text-[#0F172A]"
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className="block text-[10px] uppercase text-inho-muted font-bold tracking-wider mb-1">
+                                                    Órgão Emissor / UF
+                                                </label>
+                                                <select
+                                                    aria-label="Órgão Emissor / UF"
+                                                    value={
+                                                        customIssuerMode
+                                                            ? '__OUTRO__'
+                                                            : (IDENTITY_ISSUER_OPTIONS as readonly string[]).includes(identityIssuer)
+                                                            ? identityIssuer
+                                                            : identityIssuer
+                                                            ? '__OUTRO__'
+                                                            : ''
+                                                    }
+                                                    onChange={(e) => {
+                                                        const v = e.target.value;
+                                                        if (v === '__OUTRO__') {
+                                                            setCustomIssuerMode(true);
+                                                            if ((IDENTITY_ISSUER_OPTIONS as readonly string[]).includes(identityIssuer)) {
+                                                                setIdentityIssuer('');
+                                                            }
+                                                        } else {
+                                                            setCustomIssuerMode(false);
+                                                            setIdentityIssuer(v);
+                                                        }
+                                                    }}
+                                                    className="w-full bg-white border border-inho-border rounded-xl px-3.5 py-2.5 text-sm text-[#0F172A] font-semibold"
+                                                >
+                                                    {IDENTITY_ISSUER_OPTIONS.map((opt) => (
+                                                        <option key={opt} value={opt}>{opt}</option>
+                                                    ))}
+                                                    <option value="">— Não informado —</option>
+                                                    <option value="__OUTRO__">Outro... (digitar órgão/UF)</option>
+                                                </select>
+                                                {customIssuerMode && (
+                                                    <input
+                                                        type="text"
+                                                        value={identityIssuer}
+                                                        onChange={(e) => setIdentityIssuer(e.target.value)}
+                                                        placeholder="Digite órgão/UF (ex.: SSP/MG)"
+                                                        className="mt-1.5 w-full bg-white border border-inho-border rounded-xl px-3.5 py-2 text-xs text-[#0F172A]"
+                                                    />
+                                                )}
+                                            </div>
+                                            <div>
+                                                <label className="block text-[10px] uppercase text-inho-muted font-bold tracking-wider mb-1">
+                                                    Projeto ao qual pertence
+                                                </label>
+                                                <input
+                                                    type="text"
+                                                    list="dossier-projects-datalist"
+                                                    value={projectName}
+                                                    onChange={(e) => setProjectName(e.target.value)}
+                                                    placeholder="Digite ou selecione um projeto..."
+                                                    className="w-full bg-white border border-inho-border rounded-xl px-3.5 py-2.5 text-sm text-[#0F172A]"
+                                                />
+                                                <datalist id="dossier-projects-datalist">
+                                                    {projectOptions.map((p) => (
+                                                        <option key={p} value={p} />
+                                                    ))}
+                                                </datalist>
                                             </div>
                                         </div>
 

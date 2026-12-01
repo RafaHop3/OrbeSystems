@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   Users, DollarSign, Search, UserPlus, CreditCard, Receipt,
   Loader2, X, Briefcase, MapPin, Hash, ShieldCheck, CheckCircle2, Calculator,
@@ -11,7 +11,8 @@ import {
   crmApi, AccountPayableOut, billingApi,
   openFinanceApi, OpenFinanceBankMeta, OpenFinanceConsentItem,
   ContactPhoneEntry, ContactEmailEntry, ContactBankAccountEntry,
-  BRAZILIAN_BANKS_CATALOG, resolveBankNameByCode, searchCepByAddress, CepSearchResult
+  BRAZILIAN_BANKS_CATALOG, resolveBankNameByCode, searchCepByAddress, CepSearchResult,
+  IDENTITY_ISSUER_OPTIONS, resolveCepWithFallback
 } from '@/lib/api';
 
 type TabView = 'ASSOCIADOS' | 'COTAS_FISCAL' | 'FINANCE' | 'RATEIO_INFORMES' | 'OPEN_FINANCE';
@@ -20,8 +21,12 @@ const STATUS_META: Record<string, { label: string; style: string }> = {
   PROPOSTA_CADASTRADA: { label: 'Proposta Cadastrada', style: 'bg-neon-blue/10 text-neon-blue border-neon-blue/30' },
   ANALISE_COMITE: { label: 'Análise Comitê', style: 'bg-amber-500/10 text-amber-700 border-amber-500/30' },
   COTAS_LIQUIDADAS: { label: 'Cotas Liquidadas', style: 'bg-purple-500/10 text-purple-700 border-purple-500/30' },
+  AGUARDANDO_INTEGRALIZACAO: { label: 'Cotas Liquidadas / Integralização', style: 'bg-purple-500/10 text-purple-700 border-purple-500/30' },
+  INADIMPLENTE: { label: 'Inadimplente', style: 'bg-orange-500/15 text-orange-700 border-orange-500/30' },
+  SUSPENSO: { label: 'Suspenso', style: 'bg-slate-500/15 text-slate-700 border-slate-400/40' },
+  EM_REGULARIZACAO: { label: 'Em Regularização', style: 'bg-amber-500/15 text-amber-800 border-amber-500/40' },
   ATIVO: { label: 'Sócio Ativo', style: 'bg-neon-green/10 text-neon-green border-neon-green/30' },
-  DESLIGADO: { label: 'Desligado', style: 'bg-red-500/10 text-red-700 border-red-500/30' },
+  DESLIGADO: { label: 'Desligado', style: 'bg-red-500/15 text-red-700 border-red-500/40' },
 };
 
 export default function CooperativaInho() {
@@ -31,6 +36,11 @@ export default function CooperativaInho() {
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('');
+  const [projectFilter, setProjectFilter] = useState<string>('');
+  const [availableProjects, setAvailableProjects] = useState<string[]>([]);
+  const [customIssuerMode, setCustomIssuerMode] = useState(false);
+  const numeroInputRef = useRef<HTMLInputElement>(null);
+  const lastAutoCepRef = useRef<string>('');
 
   // Modal Novo / Editar Sócio (com Dados Pessoais, Filiação, Múltiplos Telefones, E-mails e Contas Bancárias)
   const [isNewSocioOpen, setIsNewSocioOpen] = useState(false);
@@ -44,7 +54,8 @@ export default function CooperativaInho() {
     name: '',
     birth_date: '',
     identity_number: '',
-    identity_issuer: '',
+    identity_issuer: 'SSP/RS',
+    project_name: '',
     filiation: '',
     mother_name: '',
     father_name: '',
@@ -54,6 +65,8 @@ export default function CooperativaInho() {
     phone: '',
     bank_details: '',
     cep: '',
+    numero: '',
+    complemento: '',
     endereco: '',
     bairro: '',
     cidade: '',
@@ -69,18 +82,25 @@ export default function CooperativaInho() {
 
   function openNewSocioModal() {
     setEditingSocioId(null);
+    setCustomIssuerMode(false);
+    lastAutoCepRef.current = '';
     setSocioForm(emptySocioForm());
     setIsNewSocioOpen(true);
   }
 
   function openEditSocioModal(coop: CooperadoItem) {
     setEditingSocioId(coop.id);
+    const existingIssuer = (coop.identity_issuer || '').trim();
+    const isPresetIssuer = !existingIssuer || (IDENTITY_ISSUER_OPTIONS as readonly string[]).includes(existingIssuer);
+    setCustomIssuerMode(!isPresetIssuer);
+    lastAutoCepRef.current = (coop.zip_code || '').replace(/\D/g, '');
     setSocioForm({
       document: coop.document || '',
       name: coop.name || '',
       birth_date: coop.birth_date || '',
       identity_number: coop.identity_number || '',
-      identity_issuer: coop.identity_issuer || '',
+      identity_issuer: coop.identity_issuer || 'SSP/RS',
+      project_name: coop.project_name || '',
       filiation: coop.filiation || '',
       mother_name: coop.mother_name || '',
       father_name: coop.father_name || '',
@@ -89,13 +109,15 @@ export default function CooperativaInho() {
       email: coop.email || '',
       phone: coop.phone || '',
       bank_details: coop.bank_details || '',
-      cep: '',
-      endereco: '',
-      bairro: '',
-      cidade: '',
-      uf: '',
-      nis: '',
-      matricula: '',
+      cep: coop.zip_code || '',
+      numero: coop.number || '',
+      complemento: coop.complement || '',
+      endereco: coop.street || coop.address || '',
+      bairro: coop.neighborhood || '',
+      cidade: coop.city || '',
+      uf: coop.state || '',
+      nis: coop.nis || '',
+      matricula: coop.matricula || '',
       status: coop.status || 'ATIVO',
       phones:
         coop.phones && coop.phones.length > 0
@@ -176,10 +198,26 @@ export default function CooperativaInho() {
   async function loadCooperados() {
     setLoading(true);
     try {
-      const list = await cooperadosApi.list({
+      const _unusedLegacyFilter = ({
         status: statusFilter || undefined,
       });
+      const [list, projectsFromApi] = await Promise.all([
+        cooperadosApi.list({
+          status: statusFilter || undefined,
+          project_name: projectFilter || undefined,
+        }),
+        cooperadosApi.listProjects().catch(() => [] as string[]),
+      ]);
       setCooperados(list);
+      const mergedProjects = Array.from(
+        new Set(
+          [
+            ...projectsFromApi,
+            ...list.map((c) => (c.project_name || '').trim()).filter(Boolean),
+          ].filter(Boolean)
+        )
+      ).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+      setAvailableProjects(mergedProjects);
     } catch (err) {
       console.error(err);
     } finally {
@@ -257,7 +295,7 @@ export default function CooperativaInho() {
       loadCooperados();
       loadOpenFinanceHub();
     }
-  }, [activeTab, statusFilter]);
+  }, [activeTab, statusFilter, projectFilter]);
 
   async function loadOpenFinanceHub() {
     setLoadingOf(true);
@@ -390,10 +428,39 @@ export default function CooperativaInho() {
       uf: o.uf || prev.uf,
     }));
     setCepOptions([]);
+    setTimeout(() => numeroInputRef.current?.focus(), 80);
   }
 
   // Auto-Fill CEP via Backend Cache + Fallback (BrasilAPI -> ViaCEP)
+  async function lookupAndApplyCep(rawCep: string, silent = false) {
+    const clean = (rawCep || '').replace(/\D/g, '');
+    if (clean.length !== 8) {
+      if (!silent) alert('Informe um CEP com 8 dígitos.');
+      return;
+    }
+    lastAutoCepRef.current = clean;
+    setLoadingCep(true);
+    try {
+      const data = await resolveCepWithFallback(clean);
+      setSocioForm((prev) => ({
+        ...prev,
+        cep: clean,
+        endereco: data.street || prev.endereco,
+        bairro: data.neighborhood || prev.bairro,
+        cidade: data.city || prev.cidade,
+        uf: data.state || prev.uf,
+      }));
+      setTimeout(() => numeroInputRef.current?.focus(), 80);
+    } catch (err: any) {
+      if (!silent) alert(err?.message || 'Erro ao consultar CEP');
+    } finally {
+      setLoadingCep(false);
+    }
+  }
+
   async function handleLookupCep() {
+    await lookupAndApplyCep(socioForm.cep, false);
+    return;
     const clean = socioForm.cep.replace(/\D/g, '');
     if (clean.length !== 8) {
       alert('Informe um CEP com 8 dígitos.');
@@ -451,10 +518,13 @@ export default function CooperativaInho() {
         undefined;
 
       const notesParts = [
+        socioForm.project_name ? `Projeto: ${socioForm.project_name}` : '',
         socioForm.nis ? `NIS: ${socioForm.nis}` : '',
         socioForm.matricula ? `Matrícula: ${socioForm.matricula}` : '',
         socioForm.cnae ? `CNAE: ${socioForm.cnae}` : '',
-        socioForm.endereco ? `End: ${socioForm.endereco}, ${socioForm.bairro} - ${socioForm.cidade}/${socioForm.uf}` : '',
+        socioForm.endereco
+          ? `End: ${socioForm.endereco}${socioForm.numero ? `, ${socioForm.numero}` : ''}${socioForm.complemento ? ` (${socioForm.complemento})` : ''}, ${socioForm.bairro} - ${socioForm.cidade}/${socioForm.uf}`
+          : '',
       ].filter(Boolean);
 
       const payload = {
@@ -462,7 +532,20 @@ export default function CooperativaInho() {
         document: socioForm.document,
         birth_date: socioForm.birth_date || undefined,
         identity_number: socioForm.identity_number || undefined,
-        identity_issuer: socioForm.identity_issuer || undefined,
+        identity_issuer: (socioForm.identity_issuer || '').trim() || undefined,
+        project_name: (socioForm.project_name || '').trim() || undefined,
+        nis: (socioForm.nis || '').trim() || undefined,
+        matricula: (socioForm.matricula || '').trim() || undefined,
+        zip_code: (socioForm.cep || '').replace(/\D/g, '') || undefined,
+        street: (socioForm.endereco || '').trim() || undefined,
+        number: (socioForm.numero || '').trim() || undefined,
+        complement: (socioForm.complemento || '').trim() || undefined,
+        neighborhood: (socioForm.bairro || '').trim() || undefined,
+        city: (socioForm.cidade || '').trim() || undefined,
+        state: (socioForm.uf || '').trim().toUpperCase() || undefined,
+        address: socioForm.endereco
+          ? `${socioForm.endereco}${socioForm.numero ? `, ${socioForm.numero}` : ''}${socioForm.complemento ? ` - ${socioForm.complemento}` : ''}`.trim()
+          : undefined,
         filiation: combinedFiliation,
         mother_name: socioForm.mother_name || undefined,
         father_name: socioForm.father_name || undefined,
@@ -493,6 +576,8 @@ export default function CooperativaInho() {
 
       setIsNewSocioOpen(false);
       setEditingSocioId(null);
+    setCustomIssuerMode(false);
+    lastAutoCepRef.current = '';
       setSocioForm(emptySocioForm());
       await loadCooperados();
     } catch (err: any) {
@@ -571,7 +656,10 @@ export default function CooperativaInho() {
     return (
       c.name.toLowerCase().includes(q) ||
       (c.document && c.document.toLowerCase().includes(q)) ||
-      (c.notes && c.notes.toLowerCase().includes(q))
+      (c.notes && c.notes.toLowerCase().includes(q)) ||
+      (c.project_name && c.project_name.toLowerCase().includes(q)) ||
+      (c.nis && c.nis.toLowerCase().includes(q)) ||
+      (c.matricula && c.matricula.toLowerCase().includes(q))
     );
   });
 
@@ -638,10 +726,24 @@ export default function CooperativaInho() {
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Buscar sócio por nome, CPF/CNPJ ou NIS..."
+                  placeholder="Buscar sócio por nome, CPF/CNPJ, projeto, matrícula ou NIS..."
                   className="w-full bg-white shadow-sm border border-terminal-border rounded-xl pl-11 pr-4 py-3 text-xs text-[#0F172A] placeholder-[#8C959F] focus:outline-none focus:border-neon-cyan/50 transition-all"
                 />
               </div>
+
+              <select
+                value={projectFilter}
+                onChange={(e) => setProjectFilter(e.target.value)}
+                aria-label="Filtrar por projeto"
+                className="bg-white shadow-sm border border-terminal-border rounded-xl px-3.5 py-2.5 text-xs font-bold text-[#0F172A] focus:outline-none focus:border-neon-cyan/50 min-w-[190px]"
+              >
+                <option value="">Todos os Projetos</option>
+                {availableProjects.map((proj) => (
+                  <option key={proj} value={proj}>
+                    Projeto: {proj}
+                  </option>
+                ))}
+              </select>
 
               <div className="flex items-center gap-2 overflow-x-auto">
                 {[
@@ -650,13 +752,14 @@ export default function CooperativaInho() {
                   { id: 'COTAS_LIQUIDADAS', label: 'Cotas Liquidadas' },
                   { id: 'ANALISE_COMITE', label: 'Comitê' },
                   { id: 'PROPOSTA_CADASTRADA', label: 'Propostas' },
+                  { id: 'DESLIGADO', label: 'Desligados' },
                 ].map((st) => (
                   <button
                     key={st.id}
                     onClick={() => setStatusFilter(st.id)}
                     className={`px-3.5 py-2.5 rounded-xl text-xs font-bold uppercase whitespace-nowrap border transition-all ${
                       statusFilter === st.id
-                        ? 'bg-neon-cyan/15 text-neon-cyan border-neon-cyan/40'
+                        ? st.id === 'DESLIGADO' ? 'bg-red-500/15 text-red-700 border-red-500/40' : 'bg-neon-cyan/15 text-neon-cyan border-neon-cyan/40'
                         : 'bg-white shadow-sm text-[#64748B] border-terminal-border hover:text-[#0F172A]'
                     }`}
                   >
@@ -691,7 +794,7 @@ export default function CooperativaInho() {
                     <tr>
                       <th className="px-6 py-4">Associado / Sócio Cooperado</th>
                       <th className="px-6 py-4">CPF / CNPJ</th>
-                      <th className="px-6 py-4">NIS / Matrícula / Notas</th>
+                      <th className="px-6 py-4">Projeto / Matrícula / NIS</th>
                       <th className="px-6 py-4">Contato (OrBrick)</th>
                       <th className="px-6 py-4">Status Societário</th>
                       <th className="px-6 py-4 text-right sticky right-0 z-10 bg-[#F1F5F9] shadow-[-6px_0_8px_-6px_rgba(0,0,0,0.15)]">Ações</th>
@@ -701,7 +804,14 @@ export default function CooperativaInho() {
                     {filteredCooperados.map((coop) => {
                       const st = STATUS_META[coop.status] || { label: coop.status, style: 'bg-[#F1F5F9] text-[#0F172A]' };
                       return (
-                        <tr key={coop.id} className="hover:bg-[#F1F5F9] transition-colors">
+                        <tr
+                          key={coop.id}
+                          className={
+                            coop.status === 'DESLIGADO'
+                              ? 'bg-red-50/35 hover:bg-red-50/60 transition-colors'
+                              : 'hover:bg-[#F1F5F9] transition-colors'
+                          }
+                        >
                           <td className="px-6 py-4 font-bold text-[#0F172A]">
                             <div className="flex items-center gap-3">
                             <div className="w-8 h-8 rounded-lg bg-neon-cyan/10 border border-neon-cyan/30 flex items-center justify-center text-neon-cyan font-extrabold">
@@ -717,6 +827,11 @@ export default function CooperativaInho() {
                                 {coop.name}
                               </button>
                               <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10px] text-[#64748B]">
+                                {coop.project_name && (
+                                  <span className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-800 border border-amber-500/30 font-bold">
+                                    Projeto: {coop.project_name}
+                                  </span>
+                                )}
                                 {coop.birth_date && (
                                   <span className="px-1.5 py-0.2 rounded bg-[#F1F5F9] border border-terminal-border">
                                     Nasc: {coop.birth_date.includes('-') ? coop.birth_date.split('-').reverse().join('/') : coop.birth_date}
@@ -742,7 +857,16 @@ export default function CooperativaInho() {
                             </div>
                           </td>
                           <td className="px-6 py-4 text-[#64748B] font-mono">{coop.document}</td>
-                          <td className="px-6 py-4 text-[#64748B] max-w-xs truncate">{coop.notes || '---'}</td>
+                          <td className="px-6 py-4 text-[#64748B] max-w-xs truncate">
+                            {[
+                              coop.project_name ? `Projeto: ${coop.project_name}` : '',
+                              coop.matricula ? `Matrícula: ${coop.matricula}` : '',
+                              coop.nis ? `NIS: ${coop.nis}` : '',
+                              coop.notes || '',
+                            ]
+                              .filter(Boolean)
+                              .join(' • ') || '---'}
+                          </td>
                           <td className="px-6 py-4">
                             <div className="flex items-center gap-1">
                               <span>{(coop.phones && coop.phones[0]?.number) || coop.phone || '---'}</span>
@@ -1555,11 +1679,45 @@ export default function CooperativaInho() {
                   </div>
                   <div>
                     <label className="block text-[#64748B] mb-1 uppercase font-bold">Órgão Emissor / UF</label>
+                    <select
+                      aria-label="Órgão Emissor / UF"
+                      value={
+                        customIssuerMode
+                          ? '__OUTRO__'
+                          : (IDENTITY_ISSUER_OPTIONS as readonly string[]).includes(socioForm.identity_issuer || '')
+                          ? socioForm.identity_issuer
+                          : socioForm.identity_issuer
+                          ? '__OUTRO__'
+                          : ''
+                      }
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        if (v === '__OUTRO__') {
+                          setCustomIssuerMode(true);
+                          if ((IDENTITY_ISSUER_OPTIONS as readonly string[]).includes(socioForm.identity_issuer || '')) {
+                            setSocioForm((prev) => ({ ...prev, identity_issuer: '' }));
+                          }
+                        } else {
+                          setCustomIssuerMode(false);
+                          setSocioForm((prev) => ({ ...prev, identity_issuer: v }));
+                        }
+                      }}
+                      className="w-full bg-white shadow-sm border border-terminal-border rounded-xl px-3 py-2 text-[#0F172A] font-semibold"
+                    >
+                      {IDENTITY_ISSUER_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                      <option value="">— Não informado —</option>
+                      <option value="__OUTRO__">Outro... (digitar órgão/UF)</option>
+                    </select>
                     <input
                       type="text"
                       value={socioForm.identity_issuer || ''}
                       onChange={(e) => setSocioForm({ ...socioForm, identity_issuer: e.target.value })}
-                      placeholder="Ex.: SSP/RS"
+                      placeholder="Digite o órgão emissor e UF (ex.: SSP/MG, OAB/RS)"
+                      style={{ display: customIssuerMode ? 'block' : 'none', marginTop: '6px' }}
                       className="w-full bg-white shadow-sm border border-terminal-border rounded-xl px-3 py-2 text-[#0F172A]"
                     />
                   </div>
@@ -1886,7 +2044,20 @@ export default function CooperativaInho() {
                       <div className="flex bg-white shadow-sm border border-terminal-border rounded-xl overflow-hidden">
                         <input
                           value={socioForm.cep}
-                          onChange={(e) => setSocioForm({ ...socioForm, cep: e.target.value })}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setSocioForm((prev) => ({ ...prev, cep: val }));
+                            const digits = val.replace(/\D/g, '');
+                            if (digits.length === 8 && digits !== lastAutoCepRef.current) {
+                              lookupAndApplyCep(digits, true);
+                            }
+                          }}
+                          onBlur={(e) => {
+                            const digits = (e.target.value || '').replace(/\D/g, '');
+                            if (digits.length === 8 && digits !== lastAutoCepRef.current) {
+                              lookupAndApplyCep(digits, true);
+                            }
+                          }}
                           placeholder="CEP 00000-000"
                           className="bg-transparent flex-1 px-2.5 py-2 text-[#0F172A] outline-none"
                         />
@@ -1908,6 +2079,21 @@ export default function CooperativaInho() {
                         className="w-full bg-white shadow-sm border border-terminal-border rounded-xl px-3 py-2 text-[#0F172A]"
                       />
                     </div>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                    <input
+                      ref={numeroInputRef}
+                      value={socioForm.numero}
+                      onChange={(e) => setSocioForm((prev) => ({ ...prev, numero: e.target.value }))}
+                      placeholder="Número"
+                      className="bg-white shadow-sm border border-terminal-border rounded-xl px-3 py-2 text-[#0F172A]"
+                    />
+                    <input
+                      value={socioForm.complemento}
+                      onChange={(e) => setSocioForm((prev) => ({ ...prev, complemento: e.target.value }))}
+                      placeholder="Complemento (Apto, Lote...)"
+                      className="md:col-span-2 bg-white shadow-sm border border-terminal-border rounded-xl px-3 py-2 text-[#0F172A]"
+                    />
                   </div>
                   <div className="grid grid-cols-3 gap-2.5">
                     <input
@@ -1956,7 +2142,44 @@ export default function CooperativaInho() {
 
                 <div className="p-4 rounded-xl bg-[#F8FAFC] border border-terminal-border space-y-3">
                   <div className="text-amber-700 font-bold uppercase tracking-wider flex items-center gap-2">
-                    <Hash size={14} /> 5. Identificadores Cooperativistas & Status
+                    <Hash size={14} /> 5. Dados Cooperativistas &amp; Status
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] mb-1 uppercase text-[10px] font-bold">
+                      Projeto ao qual pertence
+                    </label>
+                    <input
+                      type="text"
+                      list="cooperativa-projects-datalist"
+                      value={socioForm.project_name}
+                      onChange={(e) => setSocioForm((prev) => ({ ...prev, project_name: e.target.value }))}
+                      placeholder="Digite o nome do projeto (salva e sugere automaticamente nos próximos)"
+                      className="w-full bg-white shadow-sm border border-terminal-border rounded-xl px-3 py-2 text-[#0F172A]"
+                    />
+                    <datalist id="cooperativa-projects-datalist">
+                      {availableProjects.map((proj) => (
+                        <option key={proj} value={proj} />
+                      ))}
+                    </datalist>
+                    {availableProjects.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1 mt-1.5">
+                        <span className="text-[10px] text-[#64748B]">Sugestões:</span>
+                        {availableProjects.slice(0, 6).map((proj) => (
+                          <button
+                            key={proj}
+                            type="button"
+                            onClick={() => setSocioForm((prev) => ({ ...prev, project_name: proj }))}
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold border transition-all ${
+                              socioForm.project_name === proj
+                                ? 'bg-amber-500/20 text-amber-800 border-amber-500/50'
+                                : 'bg-white text-[#64748B] border-terminal-border hover:text-[#0F172A]'
+                            }`}
+                          >
+                            {proj}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
                     <div>
@@ -1988,6 +2211,7 @@ export default function CooperativaInho() {
                         <option value="COTAS_LIQUIDADAS">Cotas Liquidadas</option>
                         <option value="ANALISE_COMITE">Análise Comitê</option>
                         <option value="PROPOSTA_CADASTRADA">Proposta Cadastrada</option>
+                        <option value="DESLIGADO">Desligado (Saída da Cooperativa)</option>
                       </select>
                     </div>
                   </div>
@@ -2051,6 +2275,17 @@ export default function CooperativaInho() {
                   </div>
                   <div>
                     <strong>Filiação:</strong> {selectedSocio.filiation || 'Não informada'}
+                    {(selectedSocio.identity_number || selectedSocio.identity_issuer) && (
+                      <div className="mt-1">
+                        <strong>RG / Emissor:</strong> {selectedSocio.identity_number || '—'}{' '}
+                        {selectedSocio.identity_issuer ? `(${selectedSocio.identity_issuer})` : ''}
+                      </div>
+                    )}
+                    {selectedSocio.project_name && (
+                      <div className="mt-1">
+                        <strong>Projeto:</strong> {selectedSocio.project_name}
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>

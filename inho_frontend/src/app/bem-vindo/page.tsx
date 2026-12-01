@@ -107,7 +107,7 @@ function BemVindoContent() {
     const t = (tier || '').toUpperCase();
     if (t.includes('ESSENCIAL')) return 'INHO Essencial (R$ 290/mês)';
     if (t.includes('ENTERPRISE') || t.includes('COOPERATIVA') || t.includes('OURO')) return 'Enterprise & Corporativo (R$ 990/mês)';
-    return 'INHO Pro + Copilot IA (R$ 590/mês)';
+    return 'INHO Pro + OrBrick-IA (R$ 590/mês)';
   };
 
   return (

@@ -10,6 +10,7 @@ commands = [
     "sudo -u ubuntu sh -c 'cd /home/ubuntu/OrbeSystems && git fetch origin main && git reset --hard origin/main'",
     "cd /home/ubuntu/OrbeSystems",
     "sudo docker start orbe_backend inho_backend orbe_whatsapp || sudo docker-compose -f ec2_compose.yml up -d",
+    "sudo docker cp backend/routes/admin_inho.py orbe_backend:/app/routes/admin_inho.py || true",
     "sudo docker cp inho_backend/. inho_backend:/app/",
     "sudo docker cp whatsapp_bot/index.js orbe_whatsapp:/app/index.js || true",
     "sudo docker restart orbe_backend inho_backend orbe_whatsapp",

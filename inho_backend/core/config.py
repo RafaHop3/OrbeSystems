@@ -81,7 +81,7 @@ PLAN_CATALOG = {
         "cbm_predictive_enabled": False,
         "cooperativa_module_enabled": False,
         "monthly_ai_quota": 500,
-        "description": "PDV, Pedidos 1-Click, Contratos, Boletos/PIX, NFS-e, DRE Caixa/Competência, Lacre SHA-256 e Central WhatsApp básica.",
+        "description": "Licenciamento 100% SaaS: Até 3 operadores, Core ERP (PDV Balcão, Boletos/PIX), NFS-e (conforme disponibilidade municipal), DRE, integração software Stripe Terminal (hardware não incluso) e Régua WhatsApp D-3/D0/D+3.",
     },
     "INHO_PRO_IA": {
         "tier": "INHO_PRO_IA",
@@ -94,7 +94,7 @@ PLAN_CATALOG = {
         "cbm_predictive_enabled": True,
         "cooperativa_module_enabled": False,
         "monthly_ai_quota": 2500,
-        "description": "Core completo + Alçada Dual-Control, OrBrick-IA Ativa, RAG Multi-Tenant (até 25 diretrizes/chunks PDF/DOCX), CBM Preditivo e RFM.",
+        "description": "Licenciamento 100% SaaS: Até 8 ops (RBAC), PDV Avançado c/ compatibilidade Stripe Terminal (software), Orbe Assistant AI (Alt+A), Alçada Dual-Control, OrBrick-IA + RAG (25 docs), 2.500 inferências IA/mês e CBM Preditivo.",
     },
     "INHO_COOPERATIVA_OURO": {
         "tier": "INHO_COOPERATIVA_OURO",
@@ -107,6 +107,6 @@ PLAN_CATALOG = {
         "cbm_predictive_enabled": True,
         "cooperativa_module_enabled": True,
         "monthly_ai_quota": 5000,
-        "description": "Padrão Ouro Institucional: Governança Corporativa Completa (Multi-Empresas, Quadro Societário, Retenções Fiscais, Open Finance Oficial Sicoob/Sicredi/BB/Inter), até 25 operadores, RAG Ilimitado, CBM Clientes VIP e Guardrail Zero-Trust.",
+        "description": "Licenciamento 100% SaaS: 10 a 25 operadores, Governança Multi-Empresas, Quadro Societário, Dual-Control, Retenções Fiscais, Hub Open Finance via conectores parceiros, RAG Corporativo Ilimitado e 5.000 inferências IA/mês.",
     },
 }

@@ -389,7 +389,7 @@ function LoginContent() {
           </div>
 
           <p className="text-xs text-[#64748B] mb-3 leading-relaxed">
-            Escolha seu plano para ter acesso imediato ao ERP INHO, Copilot IA para Operadores, Maquininha Stripe e Governança Ouro.
+            Escolha seu plano 100% SaaS para acesso imediato ao INHO ERP, Orbe Assistant AI (RBAC), integração via software Stripe Terminal e Governança Ouro.
           </p>
 
           {/* Pricing Badges */}

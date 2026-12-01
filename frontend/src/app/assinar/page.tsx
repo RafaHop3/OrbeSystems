@@ -51,14 +51,14 @@ const INHO_PLANS: PlanConfig[] = [
     color: "#00fff5",
     glow: "rgba(0,255,245,0.15)",
     features: [
-      { text: "Até 3 operadores (1 Admin + 2 Operadores)", ok: true },
-      { text: "Frente de Caixa (PDV) com Maquininha Smart POS (Zero Aluguel)", ok: true, highlight: true },
-      { text: "Emissão de Nota Fiscal (NFS-e) Automática Integrada", ok: true, highlight: true },
+      { text: "Até 3 operadores com controle de acesso (1 Admin + 2 Operadores)", ok: true },
+      { text: "Integração via software com Stripe Terminal (Smart POS e Tap to Pay — equipamento não incluso)", ok: true, highlight: true },
+      { text: "Emissão de NFS-e (conforme disponibilidade/homologação municipal) e DRE Caixa/Competência", ok: true, highlight: true },
       { text: "Balança Pesável EAN-13 & Consulta PLU Rápida", ok: true },
-      { text: "Core ERP Completo (Vendas, Estoque, Boletos & PIX)", ok: true },
-      { text: "Central WhatsApp com Régua D-3, D0, D+3 e PIX", ok: true },
+      { text: "Core ERP: PDV Balcão, Gestão Financeira, Boletos e PIX", ok: true },
+      { text: "Régua básica de cobrança via WhatsApp (D-3, D0, D+3)", ok: true },
       { text: "DRE Caixa/Competência & Lacre SHA-256", ok: true },
-      { text: "Orbe Assistant AI com Poder ROOT (Alt+A)", ok: false },
+      { text: "Orbe Assistant AI (Alt+A): suporte operacional respeitando RBAC", ok: true },
       { text: "Treinamento RAG (.PDF / .DOCX)", ok: false },
       { text: "Inteligência Preditiva CBM & RFM", ok: false },
       { text: "Governança Multi-Empresas & Open Finance", ok: false },
@@ -78,14 +78,14 @@ const INHO_PLANS: PlanConfig[] = [
     badge: "MAIS POPULAR",
     isPopular: true,
     features: [
-      { text: "Até 8 operadores com RBAC completo", ok: true, highlight: true },
-      { text: "PDV com Maquininha Smart POS + Cancelamento F9", ok: true, highlight: true },
-      { text: "Emissão de Nota Fiscal (NFS-e) com Lacre Criptográfico", ok: true, highlight: true },
-      { text: "Orbe Assistant AI com Poder ROOT Ativo (Alt+A)", ok: true, highlight: true },
-      { text: "Core ERP Completo + Alçada Dual-Control (> R$ 5.000)", ok: true },
+      { text: "Até 8 operadores com RBAC granular", ok: true, highlight: true },
+      { text: "Módulo Mercados & PDV Avançado: Múltiplos Caixas, Cancelamento F9 e Compatibilidade Stripe Terminal (WisePOS E / S700 via software)", ok: true, highlight: true },
+      { text: "Emissão de NFS-e (conforme disponibilidade/homologação municipal) e Lacre SHA-256", ok: true },
+      { text: "Orbe Assistant AI (Alt+A): automação e suporte operacional respeitando permissões RBAC", ok: true, highlight: true },
+      { text: "Core ERP + Alçada Dual-Control (> R$ 5.000), Balança EAN-13/PLU e PCO", ok: true },
       { text: "Pesquisa de Clima Organizacional (PCO)", ok: true },
-      { text: "OrBrick-IA Ativa c/ Handoff Humano & Kill-Switch", ok: true, highlight: true },
-      { text: "Treinamento RAG (Até 25 chunks .PDF / .DOCX)", ok: true, highlight: true },
+      { text: "OrBrick-IA no WhatsApp com Handoff Humano e Kill-Switch", ok: true, highlight: true },
+      { text: "Treinamento RAG (até 25 documentos/chunks .PDF / .DOCX)", ok: true, highlight: true },
       { text: "Franquia de 2.500 inferências IA / mês", ok: true },
       { text: "CBM Preditivo Completo (RFM, Churn & LTV)", ok: true },
       { text: "Campanhas Multicanal Automatizadas", ok: true },
@@ -106,15 +106,15 @@ const INHO_PLANS: PlanConfig[] = [
     badge: "PADRÃO EXECUTIVO OURO",
     isGold: true,
     features: [
-      { text: "10 a 25 operadores c/ Trilha de Auditoria Imutável", ok: true, highlight: true },
-      { text: "Emissão Fiscal Ilimitada + Retenções na Fonte (INSS/IRRF)", ok: true, highlight: true },
-      { text: "PDV Multi-Caixas com Maquininhas Ilimitadas & Balanças", ok: true, highlight: true },
-      { text: "Orbe Assistant AI ROOT Integrado a Todos os Módulos", ok: true, highlight: true },
-      { text: "Governança Corporativa Completa (Multi-Empresas & Estatuto)", ok: true, highlight: true },
-      { text: "Retenções Fiscais (INSS/IRRF/CSLL) & Informe de Rendimentos", ok: true },
-      { text: "Open Finance Brasil Oficial (Sicoob, Sicredi, BB & Inter)", ok: true, highlight: true },
+      { text: "De 10 a 25 operadores com trilha de auditoria imutável", ok: true, highlight: true },
+      { text: "Governança Multi-Empresas, Quadro Societário e Alçada Dual-Control (> R$ 5.000)", ok: true, highlight: true },
+      { text: "PDV Multi-Caixas com integração via software para múltiplos leitores Stripe Terminal (hardware à parte)", ok: true, highlight: true },
+      { text: "Orbe Assistant AI (Alt+A): automação operacional assistida respeitando RBAC", ok: true, highlight: true },
+      { text: "Retenções fiscais (INSS/IRRF/FATES) e relatórios gerenciais avançados", ok: true, highlight: true },
+      { text: "Emissão de NFS-e (conforme disponibilidade municipal) & Informe de Rendimentos", ok: true },
+      { text: "Hub de Conciliação & Integração Open Finance via conectores/webhooks parceiros (Pluggy/Belvo) e diretório COMPE/BACEN", ok: true, highlight: true },
       { text: "OrBrick-IA Multi-Operador c/ Guardrail Zero-Trust", ok: true },
-      { text: "RAG Ilimitado + Upload de Políticas e Manuais (.PDF/.DOCX)", ok: true, highlight: true },
+      { text: "OrBrick-IA com RAG corporativo ilimitado (.PDF/.DOCX) + Políticas e Estatuto", ok: true, highlight: true },
       { text: "Franquia de 5.000 inferências IA / mês", ok: true },
       { text: "CBM Clientes & Parceiros VIP + Expurgo LGPD Art. 18", ok: true },
       { text: "Portal do Contador & Alçada Dual-Control", ok: true },
@@ -306,7 +306,7 @@ function AssinarPageContent() {
             <div style={styles.stepNumber}>02</div>
             <div>
               <div style={styles.stepTitle}>Pagamento Seguro Stripe</div>
-              <div style={styles.stepDesc}>Ambiente oficial criptografado com cartao ou Pix sem friccao.</div>
+              <div style={styles.stepDesc}>Ambiente oficial criptografado via Stripe Checkout sem fricção.</div>
             </div>
           </div>
           <div style={styles.stepCard}>
@@ -430,6 +430,25 @@ function AssinarPageContent() {
           })}
         </div>
 
+        {/* Disclaimer Obrigatório 100% SaaS — Rodapé da Grade de Planos */}
+        <div
+          data-testid="saas-legal-disclaimer"
+          style={{
+            marginBottom: "32px",
+            padding: "16px 22px",
+            borderRadius: "14px",
+            background: "rgba(15, 23, 42, 0.85)",
+            border: "1px solid rgba(148, 163, 184, 0.25)",
+            color: "rgba(226, 232, 240, 0.88)",
+            fontSize: "12px",
+            lineHeight: "1.6",
+            textAlign: "left",
+          }}
+        >
+          <strong style={{ color: "#00fff5" }}>Aviso Legal de Escopo SaaS: </strong>
+          Todos os planos INHO ERP são 100% SaaS (licenciamento de software em nuvem). Equipamentos físicos como terminais Smart POS (Stripe Reader), balanças, leitores de código de barras e impressoras fiscais não estão inclusos na mensalidade e devem ser adquiridos separadamente pelo contratante. A emissão de notas fiscais (NFS-e) requer certificado digital válido e compatibilidade com a prefeitura do município.
+        </div>
+
         {/* Card Separado: Ghost Engine Pass (Avulso / Desindexação LGPD) */}
         <div style={styles.addonSection}>
           <div style={styles.addonCard}>
@@ -468,7 +487,7 @@ function AssinarPageContent() {
               Como o INHO ERP Ajuda Sua Empresa a Faturar Mais e Trabalhar Menos
             </h2>
             <p style={{ fontSize: "14px", color: "rgba(255,255,255,0.65)", maxWidth: "700px", margin: "0 auto" }}>
-              Eliminamos as dores de cabeça do empresário brasileiro: cobrança manual, aluguéis abusivos de maquininha e erros de fechamento de caixa.
+              Eliminamos as dores de cabeça do empresário brasileiro: cobrança manual, retrabalho operacional e erros de fechamento de caixa.
             </p>
           </div>
 
@@ -487,7 +506,7 @@ function AssinarPageContent() {
                   🟢 <strong>Recupere até 65% da Inadimplência:</strong> Régua WhatsApp preventiva (D-3, D0, D+3) com código Pix Copia e Cola instantâneo. O cliente paga pelo celular sem atrito.
                 </li>
                 <li style={{ fontSize: "13px", color: "rgba(255,255,255,0.85)", lineHeight: "1.5" }}>
-                  🟢 <strong>Zero Aluguel de Maquininha:</strong> Conecte maquininhas Smart POS (BBPOS WisePOS E / S700) via Wi-Fi no balcão sem pagar mensalidades absurdas para credenciadoras.
+                  🟢 <strong>Integração Nativa via Software com Stripe Terminal:</strong> Conecte leitores Smart POS compatíveis (BBPOS WisePOS E / S700 — hardware adquirido à parte) via Wi-Fi diretamente ao PDV, com conciliação automática no Caixa.
                 </li>
                 <li style={{ fontSize: "13px", color: "rgba(255,255,255,0.85)", lineHeight: "1.5" }}>
                   🟢 <strong>Aumento do Ticket Médio no PDV:</strong> Sugestões de cross-sell e leitura em milissegundos de balanças pesáveis (EAN-13) aceleram as filas em até 3x.
@@ -509,13 +528,13 @@ function AssinarPageContent() {
               </div>
               <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: "12px" }}>
                 <li style={{ fontSize: "13px", color: "rgba(255,255,255,0.85)", lineHeight: "1.5" }}>
-                  🔵 <strong>Emissão de Nota Fiscal (NFS-e) em Segundos:</strong> Geração fiscal automática sem complicação de sites de prefeitura ou formulários burocráticos.
+                  🔵 <strong>Módulo de Nota Fiscal (NFS-e) Integrado:</strong> Geração integrada ao faturamento e DRE (conforme disponibilidade/homologação municipal e certificado digital).
                 </li>
                 <li style={{ fontSize: "13px", color: "rgba(255,255,255,0.85)", lineHeight: "1.5" }}>
                   🔵 <strong>Fechamento Cego de Caixa com IA:</strong> O operador digita o que contou na gaveta e a IA faz a auditoria pericial, apontando quebras ou sobras instantaneamente.
                 </li>
                 <li style={{ fontSize: "13px", color: "rgba(255,255,255,0.85)", lineHeight: "1.5" }}>
-                  🔵 <strong>Co-piloto Orbe AI ROOT (Alt+A):</strong> Seus funcionários tiram dúvidas de caixa, balanças, cadastro de itens e estornos sozinhos, sem interromper o dono.
+                  🔵 <strong>Orbe Assistant AI com Execução Assistida (Alt+A):</strong> Seus operadores tiram dúvidas de caixa, balanças, cadastros e rotinas respeitando permissões RBAC.
                 </li>
                 <li style={{ fontSize: "13px", color: "rgba(255,255,255,0.85)", lineHeight: "1.5" }}>
                   🔵 <strong>Alçada Dual-Control (&gt; R$ 5.000):</strong> Segurança contra fraudes financeiras com exigência de aprovação dupla criptografada no Contas a Pagar.
@@ -538,16 +557,16 @@ function AssinarPageContent() {
                   🧾 O INHO ERP consegue gerar Nota Fiscal?
                 </h4>
                 <p style={{ fontSize: "13px", color: "rgba(255,255,255,0.75)", margin: 0, lineHeight: "1.6" }}>
-                  <strong>Sim, com certeza!</strong> O INHO possui emissor integrado de Nota Fiscal de Serviços Eletrônica (NFS-e) e notas com lacre criptográfico SHA-256 e DRE em tempo real. Tudo é integrado diretamente ao financeiro e às ordens de venda, eliminando a digitação manual de notas fiscais.
+                  <strong>Sim!</strong> O INHO possui módulo integrado para emissão de Nota Fiscal de Serviços Eletrônica (NFS-e), lacre criptográfico SHA-256 e DRE em tempo real integrado às ordens de venda (requer certificado digital válido e compatibilidade/homologação com a prefeitura do município).
                 </p>
               </div>
 
               <div style={{ borderBottom: "1px solid rgba(255,255,255,0.08)", paddingBottom: "14px" }}>
                 <h4 style={{ fontSize: "15px", fontWeight: "700", color: "#10b981", margin: "0 0 6px 0" }}>
-                  💳 Nossos assinantes podem usar maquininha física de cartão no balcão?
+                  💳 Como funciona a integração do PDV com leitores Smart POS (Stripe Terminal)?
                 </h4>
                 <p style={{ fontSize: "13px", color: "rgba(255,255,255,0.75)", margin: 0, lineHeight: "1.6" }}>
-                  <strong>Sim!</strong> O ecossistema suporta maquininhas físicas <strong>Smart POS (BBPOS WisePOS E e Stripe Reader S700)</strong> integradas diretamente ao PDV via Stripe Terminal. Você conecta o leitor ao Wi-Fi da loja em menos de 1 minuto usando o código de pareamento, cobra por aproximação (NFC) ou chip, tem cancelamento rápido no teclado (F9) e o dinheiro cai direto na sua conta bancária sem intermediários.
+                  <strong>Integração 100% via software!</strong> O PDV do INHO ERP possui integração nativa com a API <strong>Stripe Terminal</strong>, compatível com leitores Smart POS (BBPOS WisePOS E e Stripe Reader S700) e Tap to Pay. Os equipamentos físicos não estão inclusos na assinatura SaaS e são adquiridos separadamente pelo contratante; uma vez conectado ao Wi-Fi, o leitor pareia por código em segundos.
                 </p>
               </div>
 
@@ -562,10 +581,10 @@ function AssinarPageContent() {
 
               <div>
                 <h4 style={{ fontSize: "15px", fontWeight: "700", color: "#f59e0b", margin: "0 0 6px 0" }}>
-                  🤖 O que é o Co-piloto Orbe AI com Poder ROOT?
+                  🤖 O que é o Orbe Assistant AI com Execução Assistida (Alt+A)?
                 </h4>
                 <p style={{ fontSize: "13px", color: "rgba(255,255,255,0.75)", margin: 0, lineHeight: "1.6" }}>
-                  É o assistente de inteligência operacional acessível por qualquer operador pressionando <strong>Alt + A</strong>. Ele conhece todas as regras do sistema, orienta sobre pesagem em balanças, códigos PLU, cancelamentos no caixa, retenções fiscais de cooperativas (Lei 5.764) e alçadas de despesas, funcionando como um supervisor de turno 24 horas por dia.
+                  É o assistente de automação e suporte operacional acessível pressionando <strong>Alt + A</strong>, respeitando rigorosamente as permissões <strong>RBAC e Alçada Dual-Control</strong> de cada usuário. Ele orienta sobre pesagem em balanças, códigos PLU, rotinas de caixa, retenções fiscais de cooperativas (Lei 5.764) e alçadas financeiras 24 horas por dia.
                 </p>
               </div>
             </div>
@@ -662,6 +681,21 @@ function AssinarPageContent() {
                 >
                   {isSubmittingCheckout ? "REDIRECIONANDO PARA O STRIPE..." : "Ir para Pagamento Seguro →"}
                 </button>
+                <p
+                  data-testid="checkout-modal-saas-disclaimer"
+                  style={{
+                    margin: "4px 0 0 0",
+                    padding: "10px 12px",
+                    borderRadius: "10px",
+                    background: "rgba(15, 23, 42, 0.9)",
+                    border: "1px solid rgba(148, 163, 184, 0.2)",
+                    color: "#94a3b8",
+                    fontSize: "10.5px",
+                    lineHeight: "1.5",
+                  }}
+                >
+                  Todos os planos INHO ERP são 100% SaaS (licenciamento de software em nuvem). Equipamentos físicos como terminais Smart POS (Stripe Reader), balanças, leitores de código de barras e impressoras fiscais não estão inclusos na mensalidade e devem ser adquiridos separadamente pelo contratante. A emissão de notas fiscais (NFS-e) requer certificado digital válido e compatibilidade com a prefeitura do município.
+                </p>
               </form>
             </div>
           </div>
@@ -669,7 +703,7 @@ function AssinarPageContent() {
 
         {/* Nota de Segurança e Garantia */}
         <p style={styles.securityNote}>
-          🔒 Pagamento processado com segurança bancária criptografada pelo Stripe • Emissão automática de NFS-e • Cancele a qualquer momento
+          🔒 Pagamento processado com segurança bancária criptografada pelo Stripe • Licenciamento 100% SaaS em nuvem • Cancele o plano mensal quando quiser
         </p>
       </div>
     </div>

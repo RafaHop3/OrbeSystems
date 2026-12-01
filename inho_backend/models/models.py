@@ -447,6 +447,7 @@ class CRMContact(Base):
     contact_person = Column(String(150), nullable=True)
     nis = Column(String(30), nullable=True)                   # Número de Identificação Social
     correios_matricula = Column(String(50), nullable=True)    # Matrícula de logística Correios
+    project_name       = Column(String(150), nullable=True)   # Projeto ao qual pertence (Cooperativa/CRM)
 
     # Address fields (spec §2.2) + Expansions
     address      = Column(String(500), nullable=True)
@@ -564,6 +565,17 @@ class Cooperado(Base):
     filiation    = Column(String(255), nullable=True)
     mother_name  = Column(String(255), nullable=True)
     father_name  = Column(String(255), nullable=True)
+    project_name = Column(String(150), nullable=True)
+    nis          = Column(String(30), nullable=True)
+    matricula    = Column(String(50), nullable=True)
+    address      = Column(String(500), nullable=True)
+    street       = Column(String(255), nullable=True)
+    number       = Column(String(20), nullable=True)
+    complement   = Column(String(150), nullable=True)
+    neighborhood = Column(String(100), nullable=True)
+    city         = Column(String(100), nullable=True)
+    state        = Column(String(50), nullable=True)
+    zip_code     = Column(String(20), nullable=True)
     bank_code         = Column(String(20), nullable=True)
     bank_name         = Column(String(120), nullable=True)
     bank_agency       = Column(String(20), nullable=True)

@@ -184,7 +184,7 @@ const ORBE_12_TOOLS: ToolProject[] = [
         url: "/workspace",
         accentColor: "#6366f1",
         secondaryColor: "#00fff5",
-        telemetryTag: "SLA 99.99% · BENTO HUD",
+        telemetryTag: "SLA 99.9% · BENTO HUD",
         miniVoidType: "workspace-bento",
     },
 ];
@@ -955,7 +955,7 @@ function MiniVoidMicroUi({ type }: { type: ToolProject["miniVoidType"]; accent?:
                 <span>BENTO HUD</span>
             </div>
             <span className="text-[9px] px-1.5 py-0.5 rounded bg-indigo-950 text-indigo-300 border border-indigo-500/40">
-                SLA 99.99% ONLINE
+                SLA 99.9% ONLINE
             </span>
         </div>
     );

@@ -207,11 +207,11 @@ export default function HomePage() {
                 Sistema Operacional · API v1.0.0
               </div>
               {[
-                { label: 'Throughput', value: '12.4k req/s', color: 'text-inho-gold' },
-                { label: 'Latência P99', value: '18ms', color: 'text-inho-green' },
-                { label: 'DB Pool', value: '10/10 conn', color: 'text-inho-blue' },
-                { label: 'Audit Events', value: '99.98% cap', color: 'text-inho-gold' },
-                { label: 'Auth Success', value: '99.7%', color: 'text-inho-green' },
+                { label: 'Isolamento RLS', value: 'AS RESTRICTIVE', color: 'text-inho-gold' },
+                { label: 'Criptografia', value: 'AES-256 MultiFernet', color: 'text-inho-green' },
+                { label: 'DB Pool', value: '5/10 conn (Pooler)', color: 'text-inho-blue' },
+                { label: 'Trilha Forense', value: 'SHA-256 AuditLog', color: 'text-inho-gold' },
+                { label: 'Disponibilidade Alvo', value: '99.9% SLA', color: 'text-inho-green' },
               ].map(({ label, value, color }) => (
                 <div key={label} className="flex items-center justify-between py-3 border-b border-inho-border last:border-0">
                   <span className="text-inho-muted text-sm font-mono">{label}</span>
@@ -322,7 +322,7 @@ export default function HomePage() {
               Planos Desenhados para sua <span className="text-shimmer">Operação Escalar</span>
             </h2>
             <p className="text-slate-400 text-lg max-w-2xl mx-auto">
-              De comércios e supermercados com maquininha física a redes e grandes operações corporativas com alta governança. Sem custos ocultos.
+              Licenciamento 100% SaaS em nuvem: de comércios e mercados a redes, franquias e cooperativas com alta governança. Sem custos ocultos.
             </p>
 
             {/* Toggle Mensal / Anual */}
@@ -386,23 +386,23 @@ export default function HomePage() {
                 <div className="space-y-3 pt-4 border-t border-slate-800 text-xs text-slate-300">
                   <div className="flex items-start gap-2.5">
                     <Check size={15} className="text-cyan-400 flex-shrink-0 mt-0.5" />
-                    <span>Até 3 operadores (1 Admin + 2 Operadores)</span>
+                    <span>Até 3 operadores com controle de acesso (1 Admin + 2 Operadores)</span>
                   </div>
                   <div className="flex items-start gap-2.5">
                     <Check size={15} className="text-cyan-400 flex-shrink-0 mt-0.5" />
-                    <span>Core ERP (PDV Balcão, Boletos & PIX)</span>
+                    <span>Core ERP: PDV Balcão, Gestão Financeira, Boletos e PIX</span>
                   </div>
                   <div className="flex items-start gap-2.5">
                     <Check size={15} className="text-cyan-400 flex-shrink-0 mt-0.5" />
-                    <span>NFS-e, DRE Caixa/Competência & Lacre SHA-256</span>
+                    <span>Emissão de NFS-e (conforme disponibilidade/homologação municipal) e DRE Caixa/Competência</span>
                   </div>
                   <div className="flex items-start gap-2.5">
                     <Check size={15} className="text-cyan-400 flex-shrink-0 mt-0.5" />
-                    <span className="font-semibold text-white">Suporte Stripe Terminal (Smart POS & Tap to Pay)</span>
+                    <span className="font-semibold text-white">Integração via software com Stripe Terminal (Smart POS e Tap to Pay — equipamento não incluso)</span>
                   </div>
                   <div className="flex items-start gap-2.5">
                     <Check size={15} className="text-cyan-400 flex-shrink-0 mt-0.5" />
-                    <span>Régua WhatsApp Básica de Cobrança (D-3, D0, D+3)</span>
+                    <span>Régua básica de cobrança via WhatsApp (D-3, D0, D+3)</span>
                   </div>
                 </div>
               </div>
@@ -444,7 +444,7 @@ export default function HomePage() {
                   </span>
                   <Bot size={20} className="text-purple-400" />
                 </div>
-                <h3 className="text-xl font-black text-white mb-1">INHO Pro + Copilot IA</h3>
+                <h3 className="text-xl font-black text-white mb-1">INHO Pro + OrBrick-IA</h3>
                 <p className="text-xs text-purple-200/80 mb-6">Mercados, Varejo & Gestão Comercial Avançada</p>
 
                 <div className="mb-6">
@@ -468,23 +468,23 @@ export default function HomePage() {
                   </div>
                   <div className="flex items-start gap-2.5">
                     <Check size={15} className="text-purple-400 flex-shrink-0 mt-0.5" />
-                    <span className="font-semibold text-purple-200">Copilot IA Operador: Balança PLU, Cross-sell e Sangrias</span>
+                    <span className="font-semibold text-purple-200">Orbe Assistant AI (Alt+A): automação e suporte operacional respeitando permissões RBAC</span>
                   </div>
                   <div className="flex items-start gap-2.5">
                     <Check size={15} className="text-purple-400 flex-shrink-0 mt-0.5" />
-                    <span className="font-semibold text-white">Módulo Mercados: Múltiplos Caixas & Stripe Reader S700</span>
+                    <span className="font-semibold text-white">Módulo Mercados: Múltiplos Caixas, Cancelamento F9 &amp; Compatibilidade Stripe Reader S700 (software)</span>
                   </div>
                   <div className="flex items-start gap-2.5">
                     <Check size={15} className="text-purple-400 flex-shrink-0 mt-0.5" />
-                    <span>OrBrick-IA WhatsApp c/ Handoff Humano & Kill-Switch</span>
+                    <span>OrBrick-IA no WhatsApp com Handoff Humano, Kill-Switch &amp; Treinamento RAG (até 25 docs/chunks)</span>
                   </div>
                   <div className="flex items-start gap-2.5">
                     <Check size={15} className="text-purple-400 flex-shrink-0 mt-0.5" />
-                    <span>CBM Preditivo Completo (Alertas de Validade & Churn)</span>
+                    <span>Franquia de 2.500 inferências de IA/mês + CBM Preditivo (RFM, Churn e LTV)</span>
                   </div>
                   <div className="flex items-start gap-2.5">
                     <Check size={15} className="text-purple-400 flex-shrink-0 mt-0.5" />
-                    <span>Franquia de 2.500 inferências IA / mês</span>
+                    <span>Alçada Dual-Control (&gt; R$ 5.000), Balança EAN-13/PLU e módulo PCO</span>
                   </div>
                 </div>
               </div>
@@ -542,27 +542,27 @@ export default function HomePage() {
                 <div className="space-y-3 pt-4 border-t border-slate-800 text-xs text-slate-300">
                   <div className="flex items-start gap-2.5">
                     <Check size={15} className="text-amber-400 flex-shrink-0 mt-0.5" />
-                    <span>10 a 25 operadores c/ Trilha de Auditoria Imutável</span>
+                    <span>De 10 a 25 operadores com trilha de auditoria imutável</span>
                   </div>
                   <div className="flex items-start gap-2.5">
                     <Check size={15} className="text-amber-400 flex-shrink-0 mt-0.5" />
-                    <span className="font-semibold text-amber-200">Governança Corporativa: Multi-Empresas, Quadro Societário & Auditoria</span>
+                    <span className="font-semibold text-amber-200">Governança Multi-Empresas, Quadro Societário e Alçada Dual-Control (&gt; R$ 5.000)</span>
                   </div>
                   <div className="flex items-start gap-2.5">
                     <Check size={15} className="text-amber-400 flex-shrink-0 mt-0.5" />
-                    <span>Retenções Fiscais (INSS/IRRF/FATES) & Informe Rendimentos</span>
+                    <span>Retenções fiscais (INSS/IRRF/FATES) e relatórios gerenciais avançados</span>
                   </div>
                   <div className="flex items-start gap-2.5">
                     <Check size={15} className="text-amber-400 flex-shrink-0 mt-0.5" />
-                    <span>Alçada Dual-Control & Aprovação Segregada (acima de R$ 5.000)</span>
+                    <span>Emissão de NFS-e (conforme disponibilidade municipal) &amp; Informe de Rendimentos</span>
                   </div>
                   <div className="flex items-start gap-2.5">
                     <Check size={15} className="text-amber-400 flex-shrink-0 mt-0.5" />
-                    <span>Open Finance Brasil Oficial (Sicoob, Sicredi, BB & Inter)</span>
+                    <span>Hub de Conciliação &amp; Integração Open Finance via conectores/webhooks parceiros (Pluggy/Belvo) e diretório COMPE/BACEN</span>
                   </div>
                   <div className="flex items-start gap-2.5">
                     <Check size={15} className="text-amber-400 flex-shrink-0 mt-0.5" />
-                    <span>Copilot IA c/ Estatuto Social RAG + 5.000 inferências/mês</span>
+                    <span>OrBrick-IA com RAG corporativo ilimitado + franquia de 5.000 inferências de IA/mês</span>
                   </div>
                 </div>
               </div>
@@ -593,6 +593,16 @@ export default function HomePage() {
           </div>
         </div>
       </section>
+
+      {/* Rodapé Obrigatório de Transparência 100% SaaS — Grade de Preços */}
+      <div data-testid="saas-legal-disclaimer" className="bg-[#0a0f1d] pb-16 -mt-14 px-6 lg:px-8 relative z-10">
+        <div className="max-w-7xl mx-auto">
+          <div className="rounded-2xl p-5 bg-slate-900/80 border border-slate-700/60 text-xs text-slate-300 leading-relaxed">
+            <strong className="text-inho-gold">Aviso Legal de Escopo SaaS: </strong>
+            Todos os planos INHO ERP são 100% SaaS (licenciamento de software em nuvem). Equipamentos físicos como terminais Smart POS (Stripe Reader), balanças, leitores de código de barras e impressoras fiscais não estão inclusos na mensalidade e devem ser adquiridos separadamente pelo contratante. A emissão de notas fiscais (NFS-e) requer certificado digital válido e compatibilidade com a prefeitura do município.
+          </div>
+        </div>
+      </div>
 
 {/* ══ CTA FINAL ════════════════════════════════════════════ */}
       <section id="cta" aria-label="Call to Action" className="py-28 bg-inho-dark/50 border-y border-inho-border">

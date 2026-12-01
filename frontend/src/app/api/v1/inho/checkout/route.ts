@@ -18,16 +18,16 @@ export async function POST(request: Request) {
     const normTier = String(plan_tier).toUpperCase().replace('-', '_');
     let planName = 'INHO Pro + OrBrick-IA';
     let unitAmount = isAnnual ? 590000 : 59000;
-    let description = 'Até 8 operadores, OrBrick-IA Ativa, CBM Preditivo, RAG Multi-Tenant e Maquininhas Stripe Terminal.';
+    let description = 'Licenciamento 100% SaaS: Até 8 ops (RBAC), OrBrick-IA, RAG (25 docs), CBM Preditivo e integração via software Stripe Terminal (hardware não incluso).';
 
     if (normTier.includes('ESSENCIAL')) {
       planName = 'INHO Essencial';
       unitAmount = isAnnual ? 290000 : 29000;
-      description = 'Core ERP Completo, até 3 operadores, PDV Rápido, Pedidos, Boletos/PIX dinâmico e Central WhatsApp.';
+      description = 'Licenciamento 100% SaaS: Até 3 ops, Core ERP, PDV, Boletos/PIX, NFS-e (requer cert. digital/homologação municipal) e integração Stripe Terminal (hardware não incluso).';
     } else if (normTier.includes('ENTERPRISE') || normTier.includes('COOPERATIVA') || normTier.includes('OURO')) {
       planName = 'INHO Enterprise & Corporativo (Padrão Ouro)';
       unitAmount = isAnnual ? 990000 : 99000;
-      description = 'Padrão Ouro: Governança Corporativa Completa (Multi-Empresas, Quadro Societário, Auditoria Imutável), Open Finance Oficial e até 25 operadores.';
+      description = 'Licenciamento 100% SaaS: 10 a 25 ops, Governança Multi-Empresas, Dual-Control, Hub Open Finance, RAG Corporativo e 5.000 inferências IA/mês (hardware não incluso).';
     }
 
     const successUrl = `https://inho.orbesystems.com.br/bem-vindo?session_id={CHECKOUT_SESSION_ID}`;
@@ -47,6 +47,10 @@ export async function POST(request: Request) {
       params.append('line_items[0][quantity]', '1');
       params.append('success_url', successUrl);
       params.append('cancel_url', cancelUrl);
+      params.append(
+        'custom_text[submit][message]',
+        'Todos os planos INHO ERP são 100% SaaS (licenciamento de software em nuvem). Equipamentos físicos (Smart POS, balanças, leitores e impressoras) não estão inclusos e devem ser adquiridos separadamente. Emissão de NFS-e requer certificado digital válido e compatibilidade municipal.'
+      );
 
       if (email) {
         params.append('customer_email', email.trim().toLowerCase());

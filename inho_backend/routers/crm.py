@@ -81,6 +81,7 @@ async def create_contact(
 @router.get("/contacts/", response_model=List[CRMContactOut])
 async def list_contacts(
     category: Optional[str]  = Query(None, description="EMPLOYEE|SUPPLIER|CUSTOMER|PARTNER"),
+    project_name: Optional[str] = Query(None, description="Filtrar por projeto ao qual pertence"),
     is_active: Optional[bool] = Query(None),
     overdue_only: bool        = Query(False, description="Retorna apenas contatos com faturas vencidas"),
     search: Optional[str]    = Query(None, description="Busca por nome, documento ou e-mail"),
@@ -97,6 +98,8 @@ async def list_contacts(
         query = query.where(CRMContact.category == ContactCategory("PARTNER" if category.upper() == "COOPERADO" else category))
     if is_active is not None:
         query = query.where(CRMContact.is_active == is_active)
+    if project_name and project_name.strip():
+        query = query.where(CRMContact.project_name.ilike(project_name.strip()))
     if search:
         like = f"%{search}%"
         from sqlalchemy import or_
@@ -109,6 +112,7 @@ async def list_contacts(
                 CRMContact.filiation.ilike(like),
                 CRMContact.phones_json.ilike(like),
                 CRMContact.emails_json.ilike(like),
+                CRMContact.project_name.ilike(like),
             )
         )
 
@@ -688,7 +692,7 @@ async def lookup_cnpj_cached(
 
     import httpx
     async with httpx.AsyncClient(timeout=8.0) as client:
-        # 1. Primary: BrasilAPI
+        # 1. Primary: ViaCEP (data.logradouro, bairro, localidade, uf) + Fallback: BrasilAPI (data.street)
         try:
             r = await client.get(f"https://brasilapi.com.br/api/cnpj/v1/{digits}")
             if r.status_code == 200:
@@ -759,8 +763,28 @@ async def lookup_cep_cached(
         return {**cached, "cached": True}
 
     import httpx
+    viacep_data = None
     async with httpx.AsyncClient(timeout=6.0) as client:
-        # 1. Primary: BrasilAPI
+        # 1. Primary: ViaCEP (data.logradouro, bairro, localidade, uf) + Fallback: BrasilAPI (data.street)
+        try:
+            r = await client.get(f"https://viacep.com.br/ws/{digits}/json/")
+            if r.status_code == 200:
+                dv = r.json()
+                if not dv.get("erro") and (dv.get("logradouro") or dv.get("localidade")):
+                    viacep_norm = {
+                        "cep": digits,
+                        "street": dv.get("logradouro") or "",
+                        "neighborhood": dv.get("bairro") or "",
+                        "city": dv.get("localidade") or "",
+                        "state": dv.get("uf") or "",
+                        "provider": "ViaCEP",
+                    }
+                    if viacep_norm["street"]:
+                        _cache_set(_LOOKUP_CACHE, cache_key, viacep_norm, _MAX_LOOKUP_KEYS)
+                        return {**viacep_norm, "cached": False}
+                    viacep_data = viacep_norm
+        except Exception:
+            pass
         try:
             r = await client.get(f"https://brasilapi.com.br/api/cep/v2/{digits}")
             if r.status_code == 200:
@@ -797,6 +821,9 @@ async def lookup_cep_cached(
         except Exception:
             pass
 
+    if viacep_data:
+        _cache_set(_LOOKUP_CACHE, cache_key, viacep_data, _MAX_LOOKUP_KEYS)
+        return {**viacep_data, "cached": False}
     raise HTTPException(status_code=502, detail="Serviços externos de consulta CEP temporariamente indisponíveis.")
 
 
@@ -2978,6 +3005,7 @@ class _BulkContactRowInput(_PydanticBaseModel):
     category: Optional[str] = "CUSTOMER"
     nis: Optional[str] = ""
     correios_matricula: Optional[str] = ""
+    project_name: Optional[str] = ""
     zip_code: Optional[str] = ""
     address: Optional[str] = ""
     city: Optional[str] = ""

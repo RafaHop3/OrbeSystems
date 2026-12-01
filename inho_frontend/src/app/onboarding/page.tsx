@@ -55,7 +55,7 @@ const INHO_VERTICALS: VerticalConfig[] = [
     title: 'Mercados, Varejo & Frente de Caixa (PDV)',
     badge: 'PDV & SMART POS ATIVO',
     description:
-      'Frente de Caixa rápida com leitor EAN-13, balanças pesáveis, fechamento cego auditado por IA, Maquininha Stripe Terminal (Zero Aluguel) e radar CBM de clientes.',
+      'Frente de Caixa rápida com leitor EAN-13, balanças pesáveis, fechamento cego auditado por IA, integração via software com Stripe Terminal (Smart POS — hardware adquirido à parte) e radar CBM de clientes.',
     defaultName: 'Supermercado & PDV INHO',
     targetHref: '/dashboard/pdv',
     icon: Store,

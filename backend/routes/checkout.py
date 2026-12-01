@@ -87,7 +87,7 @@ async def create_checkout_session(
                         "unit_amount": price_cents,
                         "product_data": {
                             "name": f"INHO Essencial (PME & Serviços) — {'Anual (2 Meses Grátis)' if is_annual else 'Mensal'}",
-                            "description": "Core ERP completo, até 3 operadores, PDV, Contratos, Boletos/PIX e Central WhatsApp Básica.",
+                            "description": "Licenciamento 100% SaaS: Core ERP, até 3 ops, PDV, Boletos/PIX, NFS-e (requer cert. digital/homologação municipal), integração Stripe Terminal (hardware não incluso) e WhatsApp D-3/D0/D+3.",
                         },
                         "recurring": {"interval": interval},
                     },
@@ -109,7 +109,7 @@ async def create_checkout_session(
                         "unit_amount": price_cents,
                         "product_data": {
                             "name": f"INHO Enterprise & Corporativo (Padrão Ouro) — {'Anual (2 Meses Grátis)' if is_annual else 'Mensal'}",
-                            "description": "Governança Multi-Empresas, Quadro Societário, Open Finance Oficial, até 25 operadores, RAG Ilimitado e Guardrail Zero-Trust.",
+                            "description": "Licenciamento 100% SaaS: 10 a 25 ops, Governança Multi-Empresas, Quadro Societário, Dual-Control, Hub Open Finance via conectores parceiros, RAG Ilimitado e 5.000 inferências IA/mês (hardware não incluso).",
                         },
                         "recurring": {"interval": interval},
                     },
@@ -131,7 +131,7 @@ async def create_checkout_session(
                         "unit_amount": price_cents,
                         "product_data": {
                             "name": f"INHO Pro + OrBrick-IA (CBM & RAG) — {'Anual (2 Meses Grátis)' if is_annual else 'Mensal'}",
-                            "description": "OrBrick-IA Ativa, CBM Preditivo, até 8 operadores, até 25 diretrizes RAG (.PDF/.DOCX) e Alçada Dual-Control.",
+                            "description": "Licenciamento 100% SaaS: Até 8 ops (RBAC), PDV c/ compatibilidade Stripe Terminal (hardware não incluso), Orbe Assistant AI (Alt+A), Dual-Control, OrBrick-IA + RAG (25 docs) e CBM Preditivo.",
                         },
                         "recurring": {"interval": interval},
                     },

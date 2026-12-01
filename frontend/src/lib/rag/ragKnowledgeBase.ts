@@ -33,21 +33,21 @@ export const ORBE_KNOWLEDGE_CHUNKS: RagChunk[] = [
 2. PLANO INHO PRO + ORBRICK-IA (Médias Empresas, Clínicas e Mercados — SELO MAIS POPULAR):
 - Valor Mensal: R$ 590,00 / mês
 - Valor Anual: R$ 5.900,00 / ano (Equivalente a R$ 491,66/mês — 2 Meses Grátis)
-- Recursos: Até 8 operadores com RBAC, Alçada Dual-Control (acima de R$ 5.000), OrBrick-IA Ativa no WhatsApp com resposta assistida e Kill-Switch, Treinamento RAG com upload de PDF/DOCX (até 25 diretrizes), Inteligência Preditiva CBM (Score de Churn, LTV e Matriz RFM), Copilot do Operador e suporte à Maquininha Física Stripe Terminal.
+- Recursos: Até 8 operadores com RBAC granular, Alçada Dual-Control (acima de R$ 5.000), OrBrick-IA Ativa no WhatsApp com Handoff Humano e Kill-Switch, Orbe Assistant AI (Alt+A) com Execução Assistida respeitando RBAC, Treinamento RAG (até 25 documentos/chunks PDF/DOCX), Inteligência Preditiva CBM (RFM, Churn e LTV) e integração via software para leitores Stripe Terminal (WisePOS E / S700 — equipamento não incluso).
 - Link de Assinatura: https://orbesystems.com.br/assinar
 
 3. PLANO INHO ENTERPRISE & CORPORATIVO (Grandes Empresas, Redes, Franquias e Negócios em Escala — PADRÃO EXECUTIVO OURO):
 - Valor Mensal: R$ 990,00 / mês
 - Valor Anual: R$ 9.900,00 / ano (Equivalente a R$ 825,00/mês — 2 Meses Grátis)
 - O plano mais completo e robusto da plataforma: ideal para qualquer tipo de negócio que demanda alta escala, múltiplas unidades ou governança corporativa avançada.
-- Recursos: 10 a 25 operadores, Governança Corporativa Completa (Multi-Empresas, Quadro Societário, Retenções Fiscais, Informe IRPF/DIRF), Open Finance Oficial (Sicoob/Sicredi/BB/Inter), Diretrizes RAG Ilimitadas com Políticas e Estatuto, Maquininhas de Cartão Stripe Terminal Ilimitadas, Trilha de Auditoria Imutável e Portal do Contador.
+- Recursos: 10 a 25 operadores, Governança Corporativa Completa (Multi-Empresas, Quadro Societário, Retenções Fiscais, Informe IRPF/DIRF), Hub de Conciliação & Integração Open Finance via conectores/webhooks parceiros (Pluggy/Belvo) e diretório COMPE/BACEN, RAG Corporativo Ilimitado, integração PDV Multi-Caixas via software para leitores Stripe Terminal (hardware adquirido à parte), Trilha de Auditoria Imutável e Portal do Contador.
 - Link de Assinatura: https://orbesystems.com.br/assinar
 
 Diferencial Único: Todas as assinaturas são processadas com segurança criptografada pelo Stripe Checkout e provisionadas instantaneamente.`
   },
   {
     id: 'prod-inho-mercados-terminal',
-    title: 'INHO para Mercados e Afins: PDV Super-Rápido, Balanças e Maquininha Stripe Terminal',
+    title: 'INHO para Mercados e Afins: PDV Super-Rápido, Balanças EAN-13 e Integração Stripe Terminal (Software)',
     category: 'produtos',
     tags: [
       'mercado', 'supermercado', 'mercearia', 'hortifruti', 'pdv', 'balanca', 'balança',
@@ -56,7 +56,7 @@ Diferencial Único: Todas as assinaturas são processadas com segurança criptog
     content: `O INHO possui módulo especializado para Mercados, Supermercados, Mercearias, Hortifrutis e Empórios:
 - PDV Frente de Caixa de Alta Velocidade: Compatível com leitor óptico USB/Bluetooth de código de barras (EAN-13, EAN-8).
 - Leitura Automática de Etiquetas de Balança: Decodifica peso e preço diretamente no caixa (padrão nacional iniciado em 2).
-- Maquininha de Cartão Física Stripe Terminal: Conexão direta com Smart POS no balcão (BBPOS WisePOS E e Stripe Reader S700 via Wi-Fi). O operador clica no PDV, o valor aparece no visor da maquininha, o cliente aproxima/insere o cartão e a venda aprova na hora!
+- Integração via Software com Stripe Terminal (Smart POS): Compatibilidade nativa com leitores BBPOS WisePOS E e Stripe Reader S700 via Wi-Fi (equipamentos físicos não inclusos na assinatura SaaS, adquiridos separadamente pelo contratante). O operador aciona no PDV, o valor vai ao visor do leitor compatível e concilia no Contas a Receber.
 - Copilot do Operador: IA no caixa que busca preços por voz/texto, sugere cross-sell inteligente (ex: carne -> carvão/sal) e previne perdas por validade de perecíveis.`
   },
   {

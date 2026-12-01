@@ -12,16 +12,16 @@ const OrbeAssistant = dynamic(() => import('@/components/OrbeAssistant'), { ssr:
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://orbesystems.com.br'),
-  title: 'INHO ERP | Sistema de Gestão, PDV com Maquininha Smart POS, Emissor de Nota Fiscal & Cobrança WhatsApp | Orbe Systems',
+  title: 'INHO ERP | Sistema de Gestão SaaS, Integração PDV para Smart POS, Nota Fiscal & Cobrança WhatsApp | Orbe Systems',
   description:
-    'Aumente o lucro da sua empresa e elimine o trabalho manual com o INHO ERP. Frente de Caixa (PDV) com Maquininha Smart POS sem aluguel, Emissão de Nota Fiscal (NFS-e), Balança pesável integrada, Régua de Cobrança Automática via WhatsApp com PIX e Co-piloto Orbe AI com Poder ROOT.',
+    'Aumente a eficiência da sua empresa e elimine o trabalho manual com o INHO ERP (100% SaaS em nuvem). Frente de Caixa (PDV) com integração via software para Stripe Terminal (Smart POS — hardware adquirido à parte), Emissão de Nota Fiscal (NFS-e), Balança pesável EAN-13, Régua de Cobrança Automática via WhatsApp com PIX e Orbe Assistant AI com Execução Assistida (Alt+A).',
   keywords: [
     'sistema erp para empresas',
-    'software de gestao empresarial',
-    'pdv frente de caixa com maquininha',
-    'maquininha smart pos stripe terminal',
+    'software de gestao empresarial saas',
+    'pdv frente de caixa integracao smart pos',
+    'integracao stripe terminal pdv',
     'emissor de nota fiscal integrado',
-    'emissao de nfse automatica',
+    'emissao de nfse municipal',
     'sistema para supermercados e mercados',
     'sistema para comercio e varejo',
     'cobranca automatica whatsapp com pix',
@@ -31,7 +31,7 @@ export const metadata: Metadata = {
     'orbe ai',
     'inho erp',
     'sistema para cooperativas agropecuarias',
-    'open finance bacen empresas',
+    'open finance empresas conciliacao',
     'alçada dual control financeiro',
     'orbe systems'
   ],
@@ -39,8 +39,8 @@ export const metadata: Metadata = {
     icon: '/favicon.ico',
   },
   openGraph: {
-    title: 'INHO ERP | Mais Lucro, Menos Trabalho Manual e Gestão com IA',
-    description: 'Automatize sua empresa: PDV com Maquininha Smart POS, Emissão de Nota Fiscal, Cobrança Automática no WhatsApp com PIX e Orbe AI.',
+    title: 'INHO ERP | Gestão Empresarial 100% SaaS com IA e Automação Operacional',
+    description: 'Automatize sua empresa com software em nuvem: PDV integrado a leitores Stripe Terminal (Smart POS), NFS-e, Cobrança Automática no WhatsApp com PIX e Orbe Assistant AI (RBAC).',
     url: 'https://orbesystems.com.br',
     siteName: 'Orbe Systems',
     type: 'website',
@@ -59,7 +59,7 @@ export default function RootLayout({
         "@type": "SoftwareApplication",
         "name": "INHO ERP",
         "applicationCategory": "BusinessApplication",
-        "operatingSystem": "Web, Cloud, Smart POS",
+        "operatingSystem": "Web, Cloud (100% SaaS)",
         "offers": [
           {
             "@type": "Offer",
@@ -72,23 +72,18 @@ export default function RootLayout({
             "@type": "Offer",
             "price": "590.00",
             "priceCurrency": "BRL",
-            "name": "INHO Pro + Orbe AI",
+            "name": "INHO Pro + OrBrick-IA",
             "url": "https://orbesystems.com.br/assinar"
           },
           {
             "@type": "Offer",
             "price": "990.00",
             "priceCurrency": "BRL",
-            "name": "INHO Enterprise & Corporativo",
+            "name": "Enterprise & Corporativo",
             "url": "https://orbesystems.com.br/assinar"
           }
         ],
-        "aggregateRating": {
-          "@type": "AggregateRating",
-          "ratingValue": "4.9",
-          "reviewCount": "142"
-        },
-        "description": "Sistema ERP completo para comércios, mercados e cooperativas com PDV integrado a Maquininhas Smart POS, Emissão de Nota Fiscal, Cobrança Automática via WhatsApp e Inteligência Artificial Orbe AI."
+        "description": "Sistema ERP 100% SaaS para comércios, mercados e cooperativas com PDV compatível via software com leitores Stripe Terminal (Smart POS — equipamento adquirido separadamente), módulo de NFS-e, Cobrança Automática via WhatsApp e Orbe Assistant AI com Execução Assistida respeitando RBAC."
       },
       {
         "@type": "Organization",
@@ -97,7 +92,7 @@ export default function RootLayout({
         "logo": "https://orbesystems.com.br/favicon.ico",
         "contactPoint": {
           "@type": "ContactPoint",
-          "telephone": "+55-11-99999-9999",
+          "telephone": "+55-51-98159-8760",
           "contactType": "customer service",
           "availableLanguage": "Portuguese"
         }

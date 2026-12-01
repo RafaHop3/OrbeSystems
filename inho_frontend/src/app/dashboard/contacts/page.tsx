@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
@@ -18,6 +18,9 @@ import {
     resolveBankNameByCode,
     searchCepByAddress,
     CepSearchResult,
+    cooperadosApi,
+    IDENTITY_ISSUER_OPTIONS,
+    resolveCepWithFallback,
 } from '@/lib/api';
 import SpreadsheetImportModal from '@/components/SpreadsheetImportModal';
 import {
@@ -78,7 +81,8 @@ function emptyContactForm(defaultCategory: CRMContactCreate['category'] = 'CUSTO
         document: '',
         birth_date: '',
         identity_number: '',
-        identity_issuer: '',
+        identity_issuer: 'SSP/RS',
+        project_name: '',
         filiation: '',
         mother_name: '',
         father_name: '',
@@ -94,6 +98,10 @@ function emptyContactForm(defaultCategory: CRMContactCreate['category'] = 'CUSTO
         pix_key: '',
         zip_code: '',
         address: '',
+        street: '',
+        number: '',
+        complement: '',
+        neighborhood: '',
         city: '',
         state: '',
         notes: '',
@@ -131,6 +139,10 @@ function ContactsContent() {
     const [loadingCep, setLoadingCep] = useState(false);
     const [cepOptions, setCepOptions] = useState<CepSearchResult[]>([]);
     const [loadingCnpj, setLoadingCnpj] = useState(false);
+    const [projectOptions, setProjectOptions] = useState<string[]>([]);
+    const [customIssuerMode, setCustomIssuerMode] = useState(false);
+    const contactNumeroRef = useRef<HTMLInputElement>(null);
+    const lastAutoCepRef = useRef<string>('');
     const [formData, setFormData] = useState<CRMContactCreate>(() => emptyContactForm('CUSTOMER'));
 
     useEffect(() => {
@@ -144,6 +156,8 @@ function ContactsContent() {
         }
         if (searchParams.get('new') === '1') {
             setEditingId(null);
+        setCustomIssuerMode(false);
+        lastAutoCepRef.current = '';
             setFormMode('SIMPLE');
             setIsModalOpen(true);
         }
@@ -170,7 +184,17 @@ function ContactsContent() {
     const loadContacts = async () => {
         setLoading(true);
         try {
-            const data = await crmApi.getContacts(activeTab === 'ALL' ? undefined : activeTab);
+            const [data, projs] = await Promise.all([
+                crmApi.getContacts(activeTab === 'ALL' ? undefined : activeTab),
+                cooperadosApi.listProjects().catch(() => [] as string[]),
+            ]);
+            const merged = Array.from(
+                new Set([
+                    ...projs,
+                    ...data.map((x) => (x.project_name || '').trim()).filter(Boolean),
+                ])
+            ).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+            setProjectOptions(merged);
             setContacts(data);
         } catch (err) {
             console.error(err);
@@ -183,6 +207,8 @@ function ContactsContent() {
         const defaultCat =
             activeTab !== 'ALL' ? (activeTab as CRMContactCreate['category']) : 'CUSTOMER';
         setEditingId(null);
+        setCustomIssuerMode(false);
+        lastAutoCepRef.current = '';
         setFormMode('SIMPLE');
         setFormData(emptyContactForm(defaultCat));
         setIsModalOpen(true);
@@ -190,6 +216,9 @@ function ContactsContent() {
 
     const openEditModal = (c: CRMContactOut) => {
         setEditingId(c.id);
+        const existingIss = (c.identity_issuer || '').trim();
+        setCustomIssuerMode(Boolean(existingIss && !(IDENTITY_ISSUER_OPTIONS as readonly string[]).includes(existingIss)));
+        lastAutoCepRef.current = (c.zip_code || '').replace(/\D/g, '');
         setFormMode('COMPLETE');
         const phones: ContactPhoneEntry[] =
             c.phones && c.phones.length > 0
@@ -220,7 +249,8 @@ function ContactsContent() {
             document: c.document || '',
             birth_date: c.birth_date || '',
             identity_number: c.identity_number || '',
-            identity_issuer: c.identity_issuer || '',
+            identity_issuer: c.identity_issuer || 'SSP/RS',
+            project_name: c.project_name || '',
             filiation: c.filiation || '',
             mother_name: c.mother_name || '',
             father_name: c.father_name || '',
@@ -236,7 +266,11 @@ function ContactsContent() {
             pix_key: c.pix_key || '',
             bank_details: c.bank_details || '',
             zip_code: c.zip_code || '',
-            address: c.address || '',
+            address: c.street || c.address || '',
+            street: c.street || c.address || '',
+            number: c.number || '',
+            complement: c.complement || '',
+            neighborhood: c.neighborhood || '',
             city: c.city || '',
             state: c.state || '',
             notes: c.notes || '',
@@ -419,7 +453,36 @@ function ContactsContent() {
         }
     };
 
+    const lookupAndApplyContactCep = async (rawCep: string, silent = false) => {
+        const clean = (rawCep || '').replace(/\D/g, '');
+        if (clean.length !== 8) {
+            if (!silent) alert('Informe um CEP com 8 dígitos.');
+            return;
+        }
+        lastAutoCepRef.current = clean;
+        setLoadingCep(true);
+        try {
+            const data = await resolveCepWithFallback(clean);
+            setFormData((prev) => ({
+                ...prev,
+                zip_code: clean,
+                street: data.street || prev.street || '',
+                address: data.street || prev.address || '',
+                neighborhood: data.neighborhood || prev.neighborhood || '',
+                city: data.city || prev.city,
+                state: data.state || prev.state,
+            }));
+            setTimeout(() => contactNumeroRef.current?.focus(), 80);
+        } catch (err: any) {
+            if (!silent) alert(err?.message || 'Não foi possível consultar o CEP.');
+        } finally {
+            setLoadingCep(false);
+        }
+    };
+
     const handleLookupCep = async () => {
+        await lookupAndApplyContactCep(formData.zip_code || '', false);
+        return;
         const clean = (formData.zip_code || '').replace(/\D/g, '');
         if (clean.length !== 8) {
             alert('Informe um CEP com 8 dígitos.');
@@ -502,6 +565,8 @@ function ContactsContent() {
 
             setIsModalOpen(false);
             setEditingId(null);
+        setCustomIssuerMode(false);
+        lastAutoCepRef.current = '';
             setFormData(emptyContactForm('CUSTOMER'));
             await loadContacts();
         } catch (error: any) {
@@ -947,7 +1012,7 @@ function ContactsContent() {
                                             className="w-full bg-white border border-inho-border rounded-xl px-3.5 py-2.5 text-sm text-[#0F172A] focus:outline-none focus:border-neon-cyan"
                                         />
                                     </div>
-                                    {formMode === 'COMPLETE' && (
+                                    {(formMode === 'COMPLETE' || formData.category === 'COOPERADO' || formData.category === 'PARTNER') && (
                                       <>
                                         <div>
                                           <label className="block text-[11px] font-bold text-inho-muted uppercase tracking-wider mb-1">Nº da Identidade (RG)</label>
@@ -961,13 +1026,61 @@ function ContactsContent() {
                                         </div>
                                         <div>
                                           <label className="block text-[11px] font-bold text-inho-muted uppercase tracking-wider mb-1">Órgão Emissor / UF</label>
+                                          <select
+                                            aria-label="Órgão Emissor / UF"
+                                            value={
+                                              customIssuerMode
+                                                ? '__OUTRO__'
+                                                : (IDENTITY_ISSUER_OPTIONS as readonly string[]).includes(formData.identity_issuer || '')
+                                                ? formData.identity_issuer
+                                                : formData.identity_issuer
+                                                ? '__OUTRO__'
+                                                : ''
+                                            }
+                                            onChange={(e) => {
+                                              const v = e.target.value;
+                                              if (v === '__OUTRO__') {
+                                                setCustomIssuerMode(true);
+                                                if ((IDENTITY_ISSUER_OPTIONS as readonly string[]).includes(formData.identity_issuer || '')) {
+                                                  setFormData((prev) => ({ ...prev, identity_issuer: '' }));
+                                                }
+                                              } else {
+                                                setCustomIssuerMode(false);
+                                                setFormData((prev) => ({ ...prev, identity_issuer: v }));
+                                              }
+                                            }}
+                                            className="w-full bg-white border border-inho-border rounded-xl px-3.5 py-2.5 text-sm text-[#0F172A] font-semibold focus:outline-none focus:border-neon-cyan"
+                                          >
+                                            {IDENTITY_ISSUER_OPTIONS.map((opt) => (
+                                              <option key={opt} value={opt}>{opt}</option>
+                                            ))}
+                                            <option value="">— Não informado —</option>
+                                            <option value="__OUTRO__">Outro... (digitar órgão/UF)</option>
+                                          </select>
                                           <input
                                             type="text"
                                             value={formData.identity_issuer || ''}
                                             onChange={(e) => setFormData({ ...formData, identity_issuer: e.target.value })}
-                                            placeholder="Ex.: SSP/RS"
+                                            placeholder="Digite o órgão emissor e UF (ex.: SSP/MG)"
+                                            style={{ display: customIssuerMode ? 'block' : 'none', marginTop: '6px' }}
                                             className="w-full bg-white border border-inho-border rounded-xl px-3.5 py-2.5 text-sm text-[#0F172A] focus:outline-none focus:border-neon-cyan"
                                           />
+                                        </div>
+                                        <div>
+                                          <label className="block text-[11px] font-bold text-inho-muted uppercase tracking-wider mb-1">Projeto ao qual pertence</label>
+                                          <input
+                                            type="text"
+                                            list="contacts-projects-datalist"
+                                            value={formData.project_name || ''}
+                                            onChange={(e) => setFormData((prev) => ({ ...prev, project_name: e.target.value }))}
+                                            placeholder="Digite ou selecione um projeto..."
+                                            className="w-full bg-white border border-inho-border rounded-xl px-3.5 py-2.5 text-sm text-[#0F172A] focus:outline-none focus:border-neon-cyan"
+                                          />
+                                          <datalist id="contacts-projects-datalist">
+                                            {projectOptions.map((p) => (
+                                              <option key={p} value={p} />
+                                            ))}
+                                          </datalist>
                                         </div>
                                       </>
                                     )}
@@ -1301,7 +1414,14 @@ function ContactsContent() {
                                             <input
                                                 type="text"
                                                 value={formData.zip_code || ''}
-                                                onChange={(e) => setFormData({ ...formData, zip_code: e.target.value })}
+                                                onChange={(e) => {
+                                                    const val = e.target.value;
+                                                    setFormData((prev) => ({ ...prev, zip_code: val }));
+                                                    const digits = val.replace(/\D/g, '');
+                                                    if (digits.length === 8 && digits !== lastAutoCepRef.current) {
+                                                        lookupAndApplyContactCep(digits, true);
+                                                    }
+                                                }}
                                                 onBlur={() => {
                                                     if ((formData.zip_code || '').replace(/\D/g, '').length === 8) {
                                                         handleLookupCep();
@@ -1328,8 +1448,28 @@ function ContactsContent() {
                                         <input
                                             type="text"
                                             value={formData.address || ''}
-                                            onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-                                            placeholder="Rua, Número, Complemento, Bairro"
+                                            onChange={(e) => setFormData((prev) => ({ ...prev, address: e.target.value, street: e.target.value }))}
+                                            placeholder="Rua / Avenida"
+                                            className="w-full bg-white border border-inho-border rounded-lg px-2.5 py-2 text-xs text-[#0F172A]"
+                                        />
+                                        <div className="grid grid-cols-2 gap-2 mt-2">
+                                            <input
+                                                ref={contactNumeroRef}
+                                                type="text"
+                                                value={formData.number || ''}
+                                                onChange={(e) => setFormData((prev) => ({ ...prev, number: e.target.value }))}
+                                                placeholder="Número"
+                                                className="w-full bg-white border border-inho-border rounded-lg px-2.5 py-2 text-xs text-[#0F172A]"
+                                            />
+                                            <input
+                                                type="text"
+                                                value={formData.neighborhood || ''}
+                                                onChange={(e) => setFormData((prev) => ({ ...prev, neighborhood: e.target.value }))}
+                                                placeholder="Bairro"
+                                                className="w-full bg-white border border-inho-border rounded-lg px-2.5 py-2 text-xs text-[#0F172A]"
+                                            />
+                                        </div>
+                                        <input type="hidden"
                                             className="w-full bg-white border border-inho-border rounded-lg px-2.5 py-2 text-xs text-[#0F172A]"
                                         />
                                     </div>

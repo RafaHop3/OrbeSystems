@@ -1353,6 +1353,11 @@ async def create_public_stripe_checkout_session(
                 allow_promotion_codes=True,
                 success_url=success_url,
                 cancel_url=cancel_url,
+                custom_text={
+                    "submit": {
+                        "message": "Planos 100% SaaS (software em nuvem). Equipamentos físicos (Smart POS, balanças, leitores e impressoras) não inclusos e adquiridos à parte. NFS-e requer certificado digital e homologação municipal."
+                    }
+                },
                 metadata=metadata,
             )
             return StripeCheckoutResponse(
@@ -1505,6 +1510,11 @@ async def create_stripe_checkout_session(
                 allow_promotion_codes=True,
                 success_url=success_url,
                 cancel_url=cancel_url,
+                custom_text={
+                    "submit": {
+                        "message": "Planos 100% SaaS (software em nuvem). Equipamentos físicos (Smart POS, balanças, leitores e impressoras) não inclusos e adquiridos à parte. NFS-e requer certificado digital e homologação municipal."
+                    }
+                },
                 metadata={
                     "user_id": str(current_user.id),
                     "business_id": str(business.id),

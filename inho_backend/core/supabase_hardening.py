@@ -71,6 +71,7 @@ SUPABASE_HARDENING_SQL_STATEMENTS = [
                 ADD COLUMN IF NOT EXISTS birth_date VARCHAR(20),
                 ADD COLUMN IF NOT EXISTS identity_number VARCHAR(40),
                 ADD COLUMN IF NOT EXISTS identity_issuer VARCHAR(60),
+                ADD COLUMN IF NOT EXISTS project_name VARCHAR(150),
                 ADD COLUMN IF NOT EXISTS filiation VARCHAR(255),
                 ADD COLUMN IF NOT EXISTS mother_name VARCHAR(255),
                 ADD COLUMN IF NOT EXISTS father_name VARCHAR(255),
@@ -91,9 +92,20 @@ SUPABASE_HARDENING_SQL_STATEMENTS = [
             WHERE table_schema = 'inho' AND table_name = 'cooperados'
         ) THEN
             ALTER TABLE inho.cooperados
+                ADD COLUMN IF NOT EXISTS nis VARCHAR(30),
+                ADD COLUMN IF NOT EXISTS matricula VARCHAR(50),
+                ADD COLUMN IF NOT EXISTS address VARCHAR(500),
+                ADD COLUMN IF NOT EXISTS street VARCHAR(255),
+                ADD COLUMN IF NOT EXISTS number VARCHAR(20),
+                ADD COLUMN IF NOT EXISTS complement VARCHAR(150),
+                ADD COLUMN IF NOT EXISTS neighborhood VARCHAR(100),
+                ADD COLUMN IF NOT EXISTS city VARCHAR(100),
+                ADD COLUMN IF NOT EXISTS state VARCHAR(50),
+                ADD COLUMN IF NOT EXISTS zip_code VARCHAR(20),
                 ADD COLUMN IF NOT EXISTS birth_date VARCHAR(20),
                 ADD COLUMN IF NOT EXISTS identity_number VARCHAR(40),
                 ADD COLUMN IF NOT EXISTS identity_issuer VARCHAR(60),
+                ADD COLUMN IF NOT EXISTS project_name VARCHAR(150),
                 ADD COLUMN IF NOT EXISTS filiation VARCHAR(255),
                 ADD COLUMN IF NOT EXISTS mother_name VARCHAR(255),
                 ADD COLUMN IF NOT EXISTS father_name VARCHAR(255),

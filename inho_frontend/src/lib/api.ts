@@ -555,6 +555,96 @@ export function resolveBankNameByCode(code?: string): string {
   const found = BRAZILIAN_BANKS_CATALOG.find((b) => b.code === clean || b.code === code.trim());
   return found ? found.name : '';
 }
+export const IDENTITY_ISSUER_OPTIONS = [
+  'SSP/RS',
+  'SJS/RS',
+  'II/RS',
+  'IGP/RS',
+  'DETRAN/RS',
+  'PF/BR',
+  'SSP/SC',
+  'SSP/PR',
+  'SSP/SP',
+] as const;
+
+export async function resolveCepWithFallback(rawCep: string): Promise<{
+  cep: string;
+  street: string;
+  neighborhood: string;
+  city: string;
+  state: string;
+  provider: string;
+}> {
+  const digits = (rawCep || '').replace(/\D/g, '');
+  if (digits.length !== 8) {
+    throw new Error('Informe um CEP com 8 dígitos.');
+  }
+
+  let partialResult: { cep: string; street: string; neighborhood: string; city: string; state: string; provider: string } | null = null;
+
+  // 1. Primário: ViaCEP (mapeia data.logradouro, bairro, localidade, uf)
+  try {
+    const res = await fetch(`https://viacep.com.br/ws/${digits}/json/`);
+    if (res.ok) {
+      const data = await res.json();
+      if (!data.erro) {
+        const mapped = {
+          cep: digits,
+          street: (data.logradouro || '').trim(),
+          neighborhood: (data.bairro || '').trim(),
+          city: (data.localidade || '').trim(),
+          state: (data.uf || '').trim().toUpperCase(),
+          provider: 'ViaCEP',
+        };
+        if (mapped.street) return mapped;
+        partialResult = mapped;
+      }
+    }
+  } catch {
+    // Segue para fallback BrasilAPI
+  }
+
+  // 2. Fallback: BrasilAPI v2 / v1 (mapeia data.street)
+  for (const endpoint of [
+    `https://brasilapi.com.br/api/cep/v2/${digits}`,
+    `https://brasilapi.com.br/api/cep/v1/${digits}`,
+  ]) {
+    try {
+      const res = await fetch(endpoint);
+      if (res.ok) {
+        const data = await res.json();
+        const mapped = {
+          cep: digits,
+          street: (data.street || data.logradouro || partialResult?.street || '').trim(),
+          neighborhood: (data.neighborhood || data.bairro || partialResult?.neighborhood || '').trim(),
+          city: (data.city || data.localidade || partialResult?.city || '').trim(),
+          state: (data.state || data.uf || partialResult?.state || '').trim().toUpperCase(),
+          provider: 'BrasilAPI',
+        };
+        if (mapped.street || mapped.city) return mapped;
+      }
+    } catch {
+      // Tenta próximo fallback
+    }
+  }
+
+  // 3. Fallback autenticado via Backend Cache
+  try {
+    const backendData = await crmApi.lookupCep(digits);
+    return {
+      cep: digits,
+      street: (backendData.street || partialResult?.street || '').trim(),
+      neighborhood: (backendData.neighborhood || partialResult?.neighborhood || '').trim(),
+      city: (backendData.city || partialResult?.city || '').trim(),
+      state: (backendData.state || partialResult?.state || '').trim().toUpperCase(),
+      provider: backendData.provider || 'Backend',
+    };
+  } catch {
+    if (partialResult) return partialResult;
+    throw new Error('CEP não localizado nos serviços ViaCEP e BrasilAPI.');
+  }
+}
+
 export interface CRMContactCreate {
   name: string;
   category: 'COOPERADO' | 'EMPLOYEE' | 'SUPPLIER' | 'CUSTOMER' | 'PARTNER';
@@ -576,6 +666,7 @@ export interface CRMContactCreate {
   bank_accounts?: ContactBankAccountEntry[];
   nis?: string;
   correios_matricula?: string;
+  project_name?: string;
   address?: string;
   street?: string;
   number?: string;
@@ -1083,7 +1174,18 @@ export interface CooperadoItem {
   phone?: string;
   bank_details?: string;
   notes?: string;
-  status: 'PROPOSTA_CADASTRADA' | 'ANALISE_COMITE' | 'COTAS_LIQUIDADAS' | 'ATIVO' | 'DESLIGADO';
+  project_name?: string;
+  nis?: string;
+  matricula?: string;
+  address?: string;
+  street?: string;
+  number?: string;
+  complement?: string;
+  neighborhood?: string;
+  city?: string;
+  state?: string;
+  zip_code?: string;
+  status: 'PROPOSTA_CADASTRADA' | 'AGUARDANDO_INTEGRALIZACAO' | 'ANALISE_COMITE' | 'COTAS_LIQUIDADAS' | 'ATIVO' | 'INADIMPLENTE' | 'SUSPENSO' | 'EM_REGULARIZACAO' | 'DESLIGADO';
   created_at: string;
   updated_at: string;
 }
@@ -1108,12 +1210,15 @@ export interface CooperadoBalance {
 }
 
 export const cooperadosApi = {
-  list: (params?: { status?: string; search?: string }) => {
+  listProjects: () => apiFetch<string[]>('/api/v1/crm/cooperados/projects'),
+  list: (params?: { status?: string; search?: string; project_name?: string }) => {
     const q = new URLSearchParams();
     if (params?.status) q.set('status', params.status);
     if (params?.search) q.set('search', params.search);
     const qs = q.toString();
-    return apiFetch<CooperadoItem[]>(`/api/v1/crm/cooperados/${qs ? `?${qs}` : ''}`);
+    if (params?.project_name) q.set('project_name', params.project_name);
+    const fullQs = q.toString();
+    return apiFetch<CooperadoItem[]>(`/api/v1/crm/cooperados/${fullQs ? `?${fullQs}` : ''}`);
   },
   create: (payload: {
     name: string;
@@ -1124,6 +1229,17 @@ export const cooperadosApi = {
     filiation?: string;
     mother_name?: string;
     father_name?: string;
+    project_name?: string;
+    nis?: string;
+    matricula?: string;
+    address?: string;
+    street?: string;
+    number?: string;
+    complement?: string;
+    neighborhood?: string;
+    city?: string;
+    state?: string;
+    zip_code?: string;
     email?: string;
     phone?: string;
     bank_code?: string;
@@ -1953,6 +2069,7 @@ export interface BulkContactImportRowInput {
   category?: string;
   nis?: string;
   correios_matricula?: string;
+  project_name?: string;
   zip_code?: string;
   address?: string;
   city?: string;

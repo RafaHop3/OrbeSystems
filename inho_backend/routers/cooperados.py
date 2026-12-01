@@ -39,6 +39,17 @@ class CooperadoCreate(BaseModel):
     filiation:         Optional[str]  = None
     mother_name:       Optional[str]  = None
     father_name:       Optional[str]  = None
+    project_name:      Optional[str]  = None
+    nis:               Optional[str]  = None
+    matricula:         Optional[str]  = None
+    address:           Optional[str]  = None
+    street:            Optional[str]  = None
+    number:            Optional[str]  = None
+    complement:        Optional[str]  = None
+    neighborhood:      Optional[str]  = None
+    city:              Optional[str]  = None
+    state:             Optional[str]  = None
+    zip_code:          Optional[str]  = None
     email:             Optional[str]  = None
     phone:             Optional[str]  = None
     bank_code:         Optional[str]  = None
@@ -64,6 +75,7 @@ class CooperadoCreate(BaseModel):
                 return "PROPOSTA_CADASTRADA"
             if u == "COTAS_LIQUIDADAS":
                 return "AGUARDANDO_INTEGRALIZACAO"
+            return u
         return v
 
 
@@ -76,6 +88,17 @@ class CooperadoUpdate(BaseModel):
     filiation:         Optional[str]          = None
     mother_name:       Optional[str]          = None
     father_name:       Optional[str]          = None
+    project_name:      Optional[str]          = None
+    nis:               Optional[str]          = None
+    matricula:         Optional[str]          = None
+    address:           Optional[str]          = None
+    street:            Optional[str]          = None
+    number:            Optional[str]          = None
+    complement:        Optional[str]          = None
+    neighborhood:      Optional[str]          = None
+    city:              Optional[str]          = None
+    state:             Optional[str]          = None
+    zip_code:          Optional[str]          = None
     email:             Optional[str]          = None
     phone:             Optional[str]          = None
     bank_code:         Optional[str]          = None
@@ -101,6 +124,7 @@ class CooperadoUpdate(BaseModel):
                 return "PROPOSTA_CADASTRADA"
             if u == "COTAS_LIQUIDADAS":
                 return "AGUARDANDO_INTEGRALIZACAO"
+            return u
         return v
 
 
@@ -115,6 +139,17 @@ class CooperadoOut(BaseModel):
     filiation:         Optional[str] = None
     mother_name:       Optional[str] = None
     father_name:       Optional[str] = None
+    project_name:      Optional[str] = None
+    nis:               Optional[str] = None
+    matricula:         Optional[str] = None
+    address:           Optional[str] = None
+    street:            Optional[str] = None
+    number:            Optional[str] = None
+    complement:        Optional[str] = None
+    neighborhood:      Optional[str] = None
+    city:              Optional[str] = None
+    state:             Optional[str] = None
+    zip_code:          Optional[str] = None
     email:             Optional[str] = None
     phone:             Optional[str] = None
     bank_code:         Optional[str] = None
@@ -139,6 +174,7 @@ class CooperadoOut(BaseModel):
 
 _SYNC_CRM_FIELDS = (
     "birth_date", "identity_number", "identity_issuer", "filiation", "mother_name", "father_name",
+    "project_name", "nis", "address", "street", "number", "complement", "neighborhood", "city", "state", "zip_code",
     "email", "phone", "bank_code", "bank_name", "bank_agency",
     "bank_account", "bank_account_type", "pix_key_type", "pix_key",
     "bank_details", "phones_json", "emails_json", "bank_accounts_json", "notes",
@@ -183,13 +219,18 @@ async def create_cooperado(
     if existing_contact:
         existing_contact.category = ContactCategory.PARTNER
         existing_contact.name = coop.name
-        existing_contact.is_active = True
+        existing_contact.is_active = coop.status != CooperadoStatus.DESLIGADO
+        if getattr(coop, "matricula", None):
+            existing_contact.correios_matricula = coop.matricula
         for sf in _SYNC_CRM_FIELDS:
             val = getattr(coop, sf, None)
             if val is not None:
                 setattr(existing_contact, sf, val)
     else:
         contact_kwargs = {sf: getattr(coop, sf, None) for sf in _SYNC_CRM_FIELDS}
+        if getattr(coop, "matricula", None):
+            contact_kwargs["correios_matricula"] = coop.matricula
+        contact_kwargs["is_active"] = coop.status != CooperadoStatus.DESLIGADO
         db.add(CRMContact(
             business_id=b_id,
             category=ContactCategory.PARTNER,
@@ -204,7 +245,8 @@ async def create_cooperado(
 
 @router.get("/", response_model=List[CooperadoOut])
 async def list_cooperados(
-    coop_status: Optional[CooperadoStatus] = Query(None, alias="status"),
+    coop_status: Optional[str] = Query(None, alias="status"),
+    project_name: Optional[str] = Query(None, description="Filtrar por projeto ao qual pertence"),
     search: Optional[str] = Query(None, description="Nome ou documento"),
     skip: int = Query(0, ge=0),
     limit: int = Query(100, le=500),
@@ -217,7 +259,18 @@ async def list_cooperados(
     query = select(Cooperado).where(Cooperado.business_id == b_id)
 
     if coop_status:
-        query = query.where(Cooperado.status == coop_status)
+        norm_st = coop_status.strip().upper()
+        if norm_st == "ANALISE_COMITE":
+            norm_st = "PROPOSTA_CADASTRADA"
+        elif norm_st == "COTAS_LIQUIDADAS":
+            norm_st = "AGUARDANDO_INTEGRALIZACAO"
+        try:
+            query = query.where(Cooperado.status == CooperadoStatus(norm_st))
+        except ValueError:
+            raise HTTPException(status_code=422, detail=f"Status societário inválido: {coop_status}")
+    if project_name and project_name.strip():
+        query = query.where(Cooperado.project_name.ilike(project_name.strip()))
+        pass
     if search:
         from sqlalchemy import or_
         like = f"%{search}%"
@@ -229,11 +282,56 @@ async def list_cooperados(
                 Cooperado.phones_json.ilike(like),
                 Cooperado.emails_json.ilike(like),
                 Cooperado.notes.ilike(like),
+                Cooperado.project_name.ilike(like),
+                Cooperado.nis.ilike(like),
+                Cooperado.matricula.ilike(like),
             )
         )
 
     result = await db.execute(query.order_by(Cooperado.name.asc()).offset(skip).limit(limit))
     return result.scalars().all()
+
+
+@router.get("/projects", response_model=List[str])
+async def list_cooperado_projects(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Retorna a lista de projetos únicos já salvos pelo tenant (SELECT DISTINCT project_name)
+    em Cooperados e Contatos CRM para alimentar sugestões automáticas e filtros.
+    """
+    from routers.crm import get_uuid
+    from models.models import CRMContact
+
+    business = await _get_user_business(db, current_user)
+    b_id = get_uuid(business.id)
+
+    coop_rows = (
+        await db.execute(
+            select(Cooperado.project_name)
+            .where(Cooperado.business_id == b_id, Cooperado.project_name.isnot(None))
+            .distinct()
+        )
+    ).scalars().all()
+
+    crm_rows = (
+        await db.execute(
+            select(CRMContact.project_name)
+            .where(CRMContact.business_id == b_id, CRMContact.project_name.isnot(None))
+            .distinct()
+        )
+    ).scalars().all()
+
+    seen_lower = set()
+    unique_projects: List[str] = []
+    for raw in list(coop_rows) + list(crm_rows):
+        cleaned = (raw or "").strip()
+        if cleaned and cleaned.lower() not in seen_lower:
+            seen_lower.add(cleaned.lower())
+            unique_projects.append(cleaned)
+
+    return sorted(unique_projects, key=lambda s: s.lower())
 
 
 # ── Fase 2 Cooperativismo: Rateio de Sobras (AGO) & Informes ───────
@@ -529,6 +627,9 @@ async def update_cooperado(
         existing_contact = next((c for c in all_contacts if re.sub(r"\D", "", c.document or "") == clean_doc), None)
         if existing_contact:
             existing_contact.name = coop.name
+            existing_contact.is_active = coop.status != CooperadoStatus.DESLIGADO
+            if getattr(coop, "matricula", None):
+                existing_contact.correios_matricula = coop.matricula
             for sf in _SYNC_CRM_FIELDS:
                 val = getattr(coop, sf, None)
                 if val is not None:

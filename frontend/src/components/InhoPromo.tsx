@@ -1,6 +1,6 @@
 'use strict';
 import Link from 'next/link';
-import { Building2, Key, ArrowRight, QrCode, ShieldCheck, CreditCard, Receipt, Scale, Bot, Sparkles, TrendingUp, Clock } from 'lucide-react';
+import { ArrowRight, CreditCard, Receipt, Bot, Sparkles, TrendingUp, Clock } from 'lucide-react';
 import ToolVoidPanel from '@/components/ToolVoidPanel';
 import ProductMetrics from '@/components/ProductMetrics';
 
@@ -43,7 +43,7 @@ export default function InhoPromo() {
                             <div>
                                 <h4 className="text-xs font-bold text-emerald-300 uppercase tracking-wider">Como Você Ganha Mais</h4>
                                 <p className="text-[12px] text-slate-300 mt-1 leading-snug">
-                                    Régua WhatsApp com PIX em 1 clique recupera até <strong>65% dos atrasos</strong>. Maquininha Smart POS sem aluguel e cross-sell no PDV que turbinam seu faturamento diário.
+                                    Régua WhatsApp com PIX em 1 clique recupera até <strong>65% dos atrasos</strong>. Integração nativa via software com leitores Stripe Terminal (hardware adquirido à parte) e cross-sell no PDV.
                                 </p>
                             </div>
                         </div>
@@ -55,24 +55,24 @@ export default function InhoPromo() {
                             <div>
                                 <h4 className="text-xs font-bold text-cyan-300 uppercase tracking-wider">Como Você Trabalha Menos</h4>
                                 <p className="text-[12px] text-slate-300 mt-1 leading-snug">
-                                    Emissão automática de <strong>Notas Fiscais (NFS-e)</strong>, conferência cega de caixa com auditoria de quebra e <strong>Orbe AI ROOT (Alt+A)</strong> que treina seus funcionários.
+                                    Módulo integrado de <strong>Notas Fiscais (NFS-e)</strong>, conferência cega de caixa com auditoria de quebra e <strong>Orbe Assistant AI com Execução Assistida (Alt+A)</strong> respeitando RBAC.
                                 </p>
                             </div>
                         </div>
                     </div>
 
                     <ProductMetrics metrics={[
-                        { label: 'Maquininha Smart POS', value: 'Zero Aluguel' },
-                        { label: 'Nota Fiscal NFS-e', value: 'Integrada 100%' },
-                        { label: 'Orbe AI ROOT', value: 'Co-piloto Alt+A' },
+                        { label: 'Integração Stripe Terminal', value: 'Via Software (POS)' },
+                        { label: 'Nota Fiscal NFS-e', value: 'Módulo Integrado' },
+                        { label: 'Orbe Assistant AI', value: 'Execução Assistida (Alt+A)' },
                     ]} />
 
                     <div className="flex flex-wrap gap-4 pt-4">
                         <Link
                             href="/assinar"
-                            className="inline-flex items-center gap-3 bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-500 hover:brightness-110 text-slate-950 font-black uppercase tracking-widest text-sm px-8 py-4 transition-all duration-300 shadow-[0_0_30px_rgba(16,185,129,0.5)] active:scale-95"
+                            className="inline-flex items-center gap-3 bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-500 hover:brightness-110 text-slate-950 font-black uppercase tracking-widest text-xs sm:text-sm px-6 sm:px-8 py-4 transition-all duration-300 shadow-[0_0_30px_rgba(16,185,129,0.5)] active:scale-95"
                         >
-                            Ver Planos a partir de R$ 241/mês <ArrowRight size={18} />
+                            Planos a partir de R$ 290/mês (ou R$ 241/mês no plano anual) <ArrowRight size={18} />
                         </Link>
                         <a
                             href={`${inhoUrl}/login`}
@@ -90,7 +90,7 @@ export default function InhoPromo() {
                         </a>
                     </div>
                     <p className="text-[11px] text-slate-400 max-w-xl">
-                        🔒 Sem fidelidade abusiva: Ativação instantânea em 3 passos com cartão ou PIX, garantia de disponibilidade e conformidade total com a LGPD.
+                        🔒 Software 100% SaaS sem fidelidade no plano mensal: ativação em 3 passos via Stripe Checkout, conformidade LGPD e RBAC granular (equipamentos físicos adquiridos separadamente).
                     </p>
                 </div>
 
@@ -100,19 +100,19 @@ export default function InhoPromo() {
 
                     <div className="relative z-10 w-full max-w-md flex flex-col gap-3.5">
                         {/* Void do projeto: marcadores de QR Code PIX + barras DRE */}
-                        <ToolVoidPanel shape="inho-pix-dre" accentColor="#10b981" secondaryColor="#00fff5" label="INHO // PDV + NOTA FISCAL + MAQUININHA" className="h-52 ml-6" />
+                        <ToolVoidPanel shape="inho-pix-dre" accentColor="#10b981" secondaryColor="#00fff5" label="INHO // PDV + NOTA FISCAL + STRIPE TERMINAL" className="h-52 ml-6" />
 
-                        {/* Bloco 1: Maquininhas Smart POS & PDV */}
+                        {/* Bloco 1: Integração Stripe Terminal & PDV */}
                         <div className="bg-black/75 backdrop-blur-xl border border-emerald-500/40 rounded-xl p-3.5 flex items-center gap-3.5 hover:scale-102 transition-transform cursor-default ml-12 shadow-[0_0_20px_rgba(16,185,129,0.2)]">
                             <div className="w-11 h-11 rounded-lg bg-emerald-500/15 flex items-center justify-center shrink-0 border border-emerald-500/30">
                                 <CreditCard className="text-emerald-400" size={22} />
                             </div>
                             <div>
                                 <h3 className="font-tilt-neon tracking-wide font-bold text-white text-xs uppercase" style={{ textShadow: '0 0 5px rgba(255,255,255,0.4)' }}>
-                                    1. Maquininha Smart POS no PDV
+                                    1. Integração PDV para Stripe Terminal (Smart POS)
                                 </h3>
                                 <p className="text-[11px] text-slate-300 mt-0.5">
-                                    Conecte leitores Stripe Terminal (WisePOS E / S700) via Wi-Fi. Cobre por aproximação/chip e liquide direto na conta Caixa.
+                                    Integração nativa via software com leitores Stripe Terminal (WisePOS E / S700 — hardware adquirido à parte) via Wi-Fi.
                                 </p>
                             </div>
                         </div>
@@ -124,25 +124,25 @@ export default function InhoPromo() {
                             </div>
                             <div>
                                 <h3 className="font-tilt-neon tracking-wide font-bold text-white text-xs uppercase" style={{ textShadow: '0 0 5px rgba(255,255,255,0.4)' }}>
-                                    2. Emissor de Nota Fiscal &amp; Balança
+                                    2. Módulo de Nota Fiscal &amp; Balança EAN-13
                                 </h3>
                                 <p className="text-[11px] text-slate-300 mt-0.5">
-                                    Emissão de NFS-e instantânea, decodificador de balanças pesáveis (EAN-13) e alçada Dual-Control (&gt; R$ 5.000).
+                                    Emissão de NFS-e (conforme disponibilidade/homologação municipal), decodificador de etiquetas pesáveis (EAN-13) e alçada Dual-Control (&gt; R$ 5.000).
                                 </p>
                             </div>
                         </div>
 
-                        {/* Bloco 3: Cobrança WhatsApp & Orbe AI ROOT */}
+                        {/* Bloco 3: Cobrança WhatsApp & Orbe Assistant AI */}
                         <div className="bg-black/75 backdrop-blur-xl border border-purple-500/40 rounded-xl p-3.5 flex items-center gap-3.5 hover:scale-102 transition-transform cursor-default relative shadow-[0_0_20px_rgba(168,85,247,0.2)]">
                             <div className="w-11 h-11 rounded-lg bg-purple-500/15 flex items-center justify-center shrink-0 border border-purple-500/30">
                                 <Bot className="text-purple-400 animate-pulse" size={22} />
                             </div>
                             <div>
                                 <h3 className="font-tilt-neon tracking-wide font-bold text-white text-xs uppercase" style={{ textShadow: '0 0 5px rgba(255,255,255,0.4)' }}>
-                                    3. Cobrança WhatsApp &amp; Orbe AI ROOT
+                                    3. Cobrança WhatsApp &amp; Automação Assistida (RBAC)
                                 </h3>
                                 <p className="text-[11px] text-slate-300 mt-0.5">
-                                    Régua automática D-3, D0, D+3 com Pix Copia e Cola, fechamento cego de caixa e suporte operacional 24/7 (Alt+A).
+                                    Régua automática D-3, D0, D+3 com Pix Copia e Cola, fechamento cego de caixa e Orbe Assistant AI (Alt+A) respeitando permissões RBAC.
                                 </p>
                             </div>
                         </div>

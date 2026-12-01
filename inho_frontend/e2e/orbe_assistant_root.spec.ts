@@ -40,9 +40,10 @@ test.describe('Orbe Systems & INHO ERP — Homologação E2E no Navegador', () =
     // 3. Valida FAQ Comercial Oficial respondendo diretamente sobre Nota Fiscal e Maquininhas
     const bodyContent = await page.locator('body').textContent();
     expect(bodyContent).toContain('O INHO ERP consegue gerar Nota Fiscal?');
-    expect(bodyContent).toContain('Nossos assinantes podem usar maquininha física de cartão no balcão?');
+    expect(bodyContent).toContain('Como funciona a integração do PDV com leitores Smart POS (Stripe Terminal)?');
     expect(bodyContent).toContain('Como funciona a cobrança automática via WhatsApp com PIX?');
-    expect(bodyContent).toContain('O que é o Co-piloto Orbe AI com Poder ROOT?');
+    expect(bodyContent).toContain('O que é o Orbe Assistant AI com Execução Assistida (Alt+A)?');
+    expect(bodyContent).toContain('Todos os planos INHO ERP são 100% SaaS');
   });
 
   test('API-01: Verificação de Latência e Privilégios ROOT do Endpoint Copilot', async ({ request }) => {

@@ -360,3 +360,118 @@ async def test_p0_webhook_provision_and_unified_cognitive_and_backup_failover(db
         ver_data = r_ver.json()
         assert ver_data["integrity_verified"] is True
         assert ver_data["restored_table_counts"]["accounts_payable"] >= 1
+
+
+@pytest.mark.asyncio
+async def test_cooperado_desligado_ssp_rs_project_and_cep_address(db_session: AsyncSession):
+    """
+    Covers Client Request (Luiza - 01/12/2026):
+    1. Novo Status Societário 'DESLIGADO' (syncs CRMContact.is_active = False, Zero-Break)
+    2. Órgão Emissor / UF ('SSP/RS' default + custom issuer support)
+    3. Campo 'Projeto ao qual pertence' (project_name + GET /api/v1/crm/cooperados/projects DISTINCT per tenant)
+    4. Endereço estruturado completo no Cooperado (CEP, Logradouro/street, Número, Complemento, Bairro, Cidade, UF)
+    """
+    tenant = await _seed_tenant(db_session, "Coop Habitação RS")
+    other_tenant = await _seed_tenant(db_session, "Outra Cooperativa Isolada")
+    headers = {"Authorization": f"Bearer {tenant['token']}"}
+    other_headers = {"Authorization": f"Bearer {other_tenant['token']}"}
+    transport = ASGITransport(app=app)
+
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        # Create active cooperado with SSP/RS, project_name, and structured CEP address
+        r_c1 = await client.post(
+            "/api/v1/crm/cooperados/",
+            headers=headers,
+            json={
+                "name": "Luiza Martins",
+                "document": "111.222.333-44",
+                "identity_number": "1098765432",
+                "identity_issuer": "SSP/RS",
+                "project_name": "Habitação Popular",
+                "nis": "12345678901",
+                "matricula": "MAT-2026-01",
+                "zip_code": "90010-150",
+                "street": "Rua dos Andradas",
+                "address": "Rua dos Andradas",
+                "number": "1001",
+                "complement": "Sala 402",
+                "neighborhood": "Centro Histórico",
+                "city": "Porto Alegre",
+                "state": "RS",
+                "status": "ATIVO",
+            },
+        )
+        assert r_c1.status_code == 201, r_c1.text
+        c1 = r_c1.json()
+        assert c1["identity_issuer"] == "SSP/RS"
+        assert c1["project_name"] == "Habitação Popular"
+        assert c1["street"] == "Rua dos Andradas"
+        assert c1["number"] == "1001"
+        assert c1["zip_code"] == "90010-150"
+        assert c1["status"] == "ATIVO"
+
+        # Create second cooperado directly as DESLIGADO in another project (plus tenant isolation check)
+        r_c2 = await client.post(
+            "/api/v1/crm/cooperados/",
+            headers=headers,
+            json={
+                "name": "Carlos Ex-Associado",
+                "document": "555.666.777-88",
+                "identity_number": "2098765432",
+                "identity_issuer": "SJS/RS",
+                "project_name": "Reciclagem Sul",
+                "status": "DESLIGADO",
+            },
+        )
+        assert r_c2.status_code == 201, r_c2.text
+        assert r_c2.json()["status"] == "DESLIGADO"
+
+        # Seed a project in another tenant to prove multi-tenant isolation on /projects
+        await client.post(
+            "/api/v1/crm/cooperados/",
+            headers=other_headers,
+            json={
+                "name": "Outro Tenant Coop",
+                "document": "999.888.777-66",
+                "project_name": "Projeto Secreto Outro Tenant",
+                "status": "ATIVO",
+            },
+        )
+
+        # Verify GET /api/v1/crm/cooperados/projects returns distinct sorted projects ONLY for current tenant
+        r_projects = await client.get("/api/v1/crm/cooperados/projects", headers=headers)
+        assert r_projects.status_code == 200, r_projects.text
+        projects = r_projects.json()
+        assert projects == ["Habitação Popular", "Reciclagem Sul"]
+        assert "Projeto Secreto Outro Tenant" not in projects
+
+        # Update first cooperado status -> DESLIGADO and verify CRMContact(PARTNER).is_active becomes False
+        r_upd = await client.put(
+            f"/api/v1/crm/cooperados/{c1['id']}",
+            headers=headers,
+            json={"status": "DESLIGADO"},
+        )
+        assert r_upd.status_code == 200, r_upd.text
+        assert r_upd.json()["status"] == "DESLIGADO"
+        assert r_upd.json()["street"] == "Rua dos Andradas"  # Zero-Break on structured address during edit
+
+        # Filter cooperados by status=DESLIGADO and project_name
+        r_list_desl = await client.get(
+            "/api/v1/crm/cooperados/",
+            headers=headers,
+            params={"status": "DESLIGADO", "project_name": "Habitação Popular"},
+        )
+        assert r_list_desl.status_code == 200, r_list_desl.text
+        desligados = r_list_desl.json()
+        assert len(desligados) == 1
+        assert desligados[0]["id"] == c1["id"]
+
+        # Confirm CRMContact(PARTNER) has is_active == False and synced project_name / street
+        r_partners = await client.get("/api/v1/crm/contacts/?category=PARTNER", headers=headers)
+        assert r_partners.status_code == 200
+        luiza_partner = next((p for p in r_partners.json() if p["document"] == "111.222.333-44"), None)
+        assert luiza_partner is not None
+        assert luiza_partner["is_active"] is False
+        assert luiza_partner["identity_issuer"] == "SSP/RS"
+        assert luiza_partner["project_name"] == "Habitação Popular"
+        assert luiza_partner["street"] == "Rua dos Andradas"
