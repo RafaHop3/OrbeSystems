@@ -648,11 +648,17 @@ async def welcome_setup_subscriber(
     if str(os.environ.get("FORCE_PRODUCTION_WELCOME_GUARD", "")).lower() == "true":
         is_test_env = False
 
-    # Uso unico da sessao de checkout (impede replay)
+    if raw_session_id.startswith("cs_test_mock") and not is_test_env:
+        raise HTTPException(
+            status_code=403,
+            detail="Sessoes simuladas (cs_test_mock) sao estritamente proibidas em producao.",
+        )
+
+    # Uso unico da sessao de checkout (impede replay; usa detail TEXT para suportar cs_live_* em Postgres UUID)
     used_check = await db.execute(
         select(AuditLog).where(
             AuditLog.entity == "WelcomeSession",
-            AuditLog.entity_id == raw_session_id,
+            AuditLog.detail.contains(raw_session_id),
         )
     )
     if used_check.scalars().first():
@@ -767,8 +773,8 @@ async def welcome_setup_subscriber(
 
     await write_audit(
         db, AuditAction.CREATE, "WelcomeSession",
-        user_id=user.id, entity_id=raw_session_id,
-        detail={"email": user.email, "action": "welcome_setup_subscriber", "plan": plan_data["tier"]},
+        user_id=user.id, entity_id=str(user.id),
+        detail={"email": user.email, "session_id": raw_session_id, "action": "welcome_setup_subscriber", "plan": plan_data["tier"]},
         request=request,
     )
     await db.commit()
