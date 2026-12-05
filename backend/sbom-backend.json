@@ -2,9 +2,9 @@
   "bomFormat": "CycloneDX",
   "specVersion": "1.4",
   "version": 1,
-  "serialNumber": "urn:uuid:37d6a0a4-cd3e-4a78-980c-8654fa64d4a0",
+  "serialNumber": "urn:uuid:7b31fb71-73f7-4a04-bd85-db90bdc38991",
   "metadata": {
-    "timestamp": "2026-12-05T19:19:20.841176+00:00",
+    "timestamp": "2026-12-05T19:28:40.634555+00:00",
     "component": {
       "type": "application",
       "name": "orbe-systems-api",
