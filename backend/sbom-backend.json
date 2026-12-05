@@ -2,9 +2,9 @@
   "bomFormat": "CycloneDX",
   "specVersion": "1.4",
   "version": 1,
-  "serialNumber": "urn:uuid:d5829480-28f6-447e-9c16-de78dea7599a",
+  "serialNumber": "urn:uuid:63a97752-6832-4b5b-abd6-2306296d174c",
   "metadata": {
-    "timestamp": "2026-12-01T21:49:59.675993+00:00",
+    "timestamp": "2026-12-05T19:10:52.165935+00:00",
     "component": {
       "type": "application",
       "name": "orbe-systems-api",
@@ -250,8 +250,8 @@
     {
       "type": "library",
       "name": "bcrypt",
-      "version": "5.0.0",
-      "purl": "pkg:pypi/bcrypt@5.0.0",
+      "version": "5.1.0",
+      "purl": "pkg:pypi/bcrypt@5.1.0",
       "licenses": [
         {
           "license": {
@@ -268,7 +268,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "699451131b16fe1bcd19e29b6988a42ed531a705bb0fadaacdf8ef2330d69a3a"
+          "content": "35f7970430d3310032ab3d29224bad8fd556557761f42d8e4f4998313257c4ad"
         }
       ]
     },
@@ -460,8 +460,8 @@
     {
       "type": "library",
       "name": "cryptography",
-      "version": "50.0.2",
-      "purl": "pkg:pypi/cryptography@50.0.2",
+      "version": "51.0.1",
+      "purl": "pkg:pypi/cryptography@51.0.1",
       "licenses": [
         {
           "license": {
@@ -478,7 +478,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e6400b343e5d469182bb6b5a9b1de8d0047d3817f8b7db3f5437486c076186ac"
+          "content": "1b1e3f4ac05c5c89f493b86c1580fdb17d2c206a6f96a83634c65bb966f648ed"
         }
       ]
     },
@@ -785,8 +785,8 @@
     {
       "type": "library",
       "name": "idna",
-      "version": "3.20",
-      "purl": "pkg:pypi/idna@3.20",
+      "version": "3.21",
+      "purl": "pkg:pypi/idna@3.21",
       "licenses": [
         {
           "license": {
@@ -798,7 +798,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8a57dd7b57901d68cda564b9bf3ebc250d39d7707951188fba8ac706093a872f"
+          "content": "e77ee90805fd426c89c2d59e26ef1bca88ab2afc6e3c3b3179d3977d4ef473f9"
         }
       ]
     },
@@ -1765,8 +1765,8 @@
     {
       "type": "library",
       "name": "SQLAlchemy",
-      "version": "2.1.9",
-      "purl": "pkg:pypi/sqlalchemy@2.1.9",
+      "version": "2.1.10",
+      "purl": "pkg:pypi/sqlalchemy@2.1.10",
       "licenses": [
         {
           "license": {
@@ -1783,7 +1783,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1ac0dc0c75091dfbf7dfdb7cfef12e2a2c1d9eedd945ee1ebc65e4deb006cea8"
+          "content": "c495e939758fa8570f5817b70c0aea4a25fcf298c7425acf5fbc029dbdf5d1bd"
         }
       ]
     },
