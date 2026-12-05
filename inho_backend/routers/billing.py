@@ -34,7 +34,26 @@ def _clone_biz(b: Business) -> Business:
         name=b.name,
         cnpj=getattr(b, "cnpj", None),
         category=getattr(b, "category", None),
+        municipal_registration=getattr(b, "municipal_registration", None),
+        state_registration=getattr(b, "state_registration", None),
+        logo_url=getattr(b, "logo_url", None),
         cashflow_horizon_months=getattr(b, "cashflow_horizon_months", 6),
+        plan_tier=getattr(b, "plan_tier", "INHO_ESSENCIAL") or "INHO_ESSENCIAL",
+        billing_cycle=getattr(b, "billing_cycle", "MONTHLY") or "MONTHLY",
+        vertical_type=getattr(b, "vertical_type", "SERVICOS_B2B") or "SERVICOS_B2B",
+        monthly_price_cents=getattr(b, "monthly_price_cents", 29000),
+        max_operators=getattr(b, "max_operators", 3),
+        ai_rag_enabled=bool(getattr(b, "ai_rag_enabled", False)),
+        ai_rag_max_chunks=int(getattr(b, "ai_rag_max_chunks", 0) or 0),
+        cbm_predictive_enabled=bool(getattr(b, "cbm_predictive_enabled", False)),
+        cooperativa_module_enabled=bool(getattr(b, "cooperativa_module_enabled", False)),
+        turismo_module_enabled=bool(getattr(b, "turismo_module_enabled", False)),
+        pdv_terminal_enabled=True if getattr(b, "pdv_terminal_enabled", True) is None else bool(getattr(b, "pdv_terminal_enabled", True)),
+        monthly_ai_quota=int(getattr(b, "monthly_ai_quota", 500) or 500),
+        monthly_ai_used=int(getattr(b, "monthly_ai_used", 0) or 0),
+        ai_tier_profile=getattr(b, "ai_tier_profile", "TUTORA_FREE") or "TUTORA_FREE",
+        subscription_status=getattr(b, "subscription_status", "active") or "active",
+        entitlements_customized=bool(getattr(b, "entitlements_customized", False)),
         created_at=getattr(b, "created_at", None),
     )
 
@@ -142,30 +161,6 @@ async def _generate_authenticated_pix_code(
     pix_code = _generate_mock_pix_code(invoice_id, amount, customer_name, provider_tag=provider_name, auth_crc=auth_crc)
     return pix_code, provider_name
 
-
-@router.get("/fix_schema")
-async def fix_schema(db: AsyncSession = Depends(get_db)):
-    from sqlalchemy import text
-    try:
-        await db.execute(text("ALTER TABLE billing_invoices ADD COLUMN IF NOT EXISTS invoice_type VARCHAR(255) DEFAULT 'OUTROS'"))
-        await db.execute(text("ALTER TABLE billing_invoices ADD COLUMN IF NOT EXISTS cooperado_id UUID"))
-        await db.execute(text("ALTER TABLE billing_invoices ADD COLUMN IF NOT EXISTS crm_contact_id UUID"))
-        await db.execute(text("ALTER TABLE billing_invoices ADD COLUMN IF NOT EXISTS category_id UUID"))
-        await db.execute(text("ALTER TABLE billing_invoices ADD COLUMN IF NOT EXISTS data_competencia TIMESTAMP WITH TIME ZONE"))
-        await db.execute(text("ALTER TABLE billing_invoices ADD COLUMN IF NOT EXISTS viewed_at TIMESTAMP WITH TIME ZONE"))
-        await db.execute(text("ALTER TABLE billing_invoices ADD COLUMN IF NOT EXISTS remaining_balance NUMERIC(20, 8)"))
-        await db.execute(text("ALTER TABLE billing_invoices ADD COLUMN IF NOT EXISTS reminder_before_sent_at TIMESTAMP WITH TIME ZONE"))
-        await db.execute(text("ALTER TABLE billing_invoices ADD COLUMN IF NOT EXISTS reminder_due_sent_at TIMESTAMP WITH TIME ZONE"))
-        await db.execute(text("ALTER TABLE billing_invoices ADD COLUMN IF NOT EXISTS reminder_after_sent_at TIMESTAMP WITH TIME ZONE"))
-        await db.execute(text("ALTER TABLE billing_invoices ADD COLUMN IF NOT EXISTS project_id VARCHAR(100)"))
-        await db.execute(text("ALTER TABLE billing_invoices ADD COLUMN IF NOT EXISTS created_by_id UUID"))
-        await db.execute(text("ALTER TABLE billing_invoices ADD COLUMN IF NOT EXISTS created_by_name VARCHAR(255)"))
-        await db.execute(text("ALTER TABLE billing_invoices ADD COLUMN IF NOT EXISTS updated_by_id UUID"))
-        await db.execute(text("ALTER TABLE billing_invoices ADD COLUMN IF NOT EXISTS updated_by_name VARCHAR(255)"))
-        await db.commit()
-        return {"status": "success"}
-    except Exception as e:
-        return {"error": str(e)}
 
 @router.get("/", response_model=List[BillingInvoiceOut])
 async def list_invoices(

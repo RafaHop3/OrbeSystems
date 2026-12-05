@@ -162,7 +162,18 @@ async def login(
     )
     user: User | None = result.scalars().first()
 
-    if not user or (getattr(user, "subscription_status", "active") or "active").lower() != "active":
+    if not user:
+        await write_audit(
+            db, AuditAction.FAILED_LOGIN, "User",
+            detail={"email": raw_id, "reason": "user_not_found"}, request=request,
+        )
+        await db.commit()
+        raise HTTPException(
+            status_code=401,
+            detail="E-mail ou senha incorretos. Confira a grafia completa do e-mail digitado.",
+        )
+
+    if (getattr(user, "subscription_status", "active") or "active").lower() != "active":
         raise HTTPException(status_code=403, detail="PAYMENT_REQUIRED")
 
     from starlette.concurrency import run_in_threadpool
@@ -611,44 +622,95 @@ async def welcome_setup_subscriber(
     from services.audit import write_audit, AuditAction
     import stripe
 
-    email_to_use = str(body.email).strip().lower() if body.email else ""
+    from models.models import AuditLog
+
+    raw_session_id = (body.session_id or "").strip()
+    if not raw_session_id:
+        raise HTTPException(status_code=400, detail="session_id de pagamento e obrigatorio.")
+
+    is_test_env = (
+        str(getattr(settings, "APP_ENV", "")).lower() in ("test", "ci")
+        or str(os.environ.get("APP_ENV", "")).lower() in ("test", "ci")
+        or str(os.environ.get("DATABASE_URL", getattr(settings, "DATABASE_URL", ""))).startswith("sqlite")
+    )
+    if str(os.environ.get("FORCE_PRODUCTION_WELCOME_GUARD", "")).lower() == "true":
+        is_test_env = False
+
+    # Uso unico da sessao de checkout (impede replay)
+    used_check = await db.execute(
+        select(AuditLog).where(
+            AuditLog.entity == "WelcomeSession",
+            AuditLog.entity_id == raw_session_id,
+        )
+    )
+    if used_check.scalars().first():
+        raise HTTPException(
+            status_code=409,
+            detail="Esta sessao de pagamento ja foi utilizada para ativar a conta. Acesse a tela de login.",
+        )
+
+    email_to_use = ""
     biz_name = body.business_name or "Minha Empresa"
     plan_tier = "INHO_PRO_IA"
     cycle = "MONTHLY"
 
-    # Buscar dados reais da sessao do Stripe se disponivel
-    if body.session_id and not body.session_id.startswith("cs_test_mock") and settings.STRIPE_SECRET_KEY:
+    if raw_session_id.startswith("cs_test_mock"):
+        if not is_test_env:
+            raise HTTPException(
+                status_code=403,
+                detail="Sessoes simuladas (cs_test_mock) sao estritamente proibidas em producao.",
+            )
+        email_to_use = str(body.email).strip().lower() if body.email else ""
+    else:
+        if not settings.STRIPE_SECRET_KEY:
+            raise HTTPException(status_code=503, detail="Gateway Stripe nao configurado no servidor.")
         try:
             stripe.api_key = settings.STRIPE_SECRET_KEY
-            session = stripe.checkout.Session.retrieve(body.session_id)
-            meta = session.metadata or {}
-            session_email = session.customer_email or (session.customer_details.email if session.customer_details else None) or meta.get("email")
-            if session_email:
-                email_to_use = session_email.strip().lower()
-            if meta.get("business_name"):
-                biz_name = meta.get("business_name")
-            if meta.get("plan_tier"):
-                plan_tier = meta.get("plan_tier")
-            if meta.get("billing_cycle"):
-                cycle = meta.get("billing_cycle")
+            session = stripe.checkout.Session.retrieve(raw_session_id)
         except Exception:
-            pass
+            raise HTTPException(status_code=403, detail="Sessao de pagamento Stripe invalida ou inexistente.")
+
+        if getattr(session, "payment_status", None) != "paid":
+            raise HTTPException(status_code=403, detail="Pagamento da sessao Stripe ainda nao confirmado.")
+
+        meta = getattr(session, "metadata", None) or {}
+        cust_details = getattr(session, "customer_details", None)
+        session_email = (
+            getattr(session, "customer_email", None)
+            or (getattr(cust_details, "email", None) if cust_details else None)
+            or meta.get("email")
+        )
+        if session_email:
+            email_to_use = str(session_email).strip().lower()
+        if meta.get("business_name"):
+            biz_name = meta.get("business_name")
+        if meta.get("plan_tier"):
+            plan_tier = meta.get("plan_tier")
+        if meta.get("billing_cycle"):
+            cycle = meta.get("billing_cycle")
 
     if not email_to_use:
-        raise HTTPException(status_code=400, detail="E-mail de acesso e obrigatorio para ativacao da conta.")
+        raise HTTPException(status_code=400, detail="E-mail validado na sessao Stripe e obrigatorio para ativacao.")
 
-    hashed_pw = hash_password(body.password)
-
-    # 1. Localizar ou Criar User
+    # 1. Localizar User ? NUNCA sobrescrever senha de conta ja existente!
     existing = await db.execute(select(User).where(func.lower(User.email) == email_to_use))
     user = existing.scalar_one_or_none()
 
     if user:
-        user.password_hash = hashed_pw
-        user.subscription_status = "active"
-        user.role = UserRole.ADMIN
-        user.is_email_verified = True
-    else:
+        await write_audit(
+            db, AuditAction.FAILED_LOGIN, "User",
+            user_id=user.id, entity_id=str(user.id),
+            detail={"email": email_to_use, "reason": "blocked_welcome_setup_password_overwrite", "session_id": raw_session_id},
+            request=request,
+        )
+        await db.commit()
+        raise HTTPException(
+            status_code=409,
+            detail="Ja existe uma conta cadastrada para este e-mail. Utilize a tela de login com sua senha atual.",
+        )
+
+    hashed_pw = hash_password(body.password)
+    if True:
         user = User(
             email=email_to_use,
             full_name_db=biz_name,
@@ -692,8 +754,8 @@ async def welcome_setup_subscriber(
         business.monthly_ai_quota = plan_data["monthly_ai_quota"]
 
     await write_audit(
-        db, AuditAction.CREATE, "User",
-        user_id=user.id, entity_id=str(user.id),
+        db, AuditAction.CREATE, "WelcomeSession",
+        user_id=user.id, entity_id=raw_session_id,
         detail={"email": user.email, "action": "welcome_setup_subscriber", "plan": plan_data["tier"]},
         request=request,
     )

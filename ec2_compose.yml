@@ -8,8 +8,6 @@ services:
     - ./backend/.env
     environment:
     - REDIS_URL=redis://redis:6379/0
-    - DATABASE_URL=postgresql://postgres.bjidrhoniciczqkhazqv:REDACTED_PASSWORD@aws-1-us-west-2.pooler.supabase.com:6543/postgres
-    - INHO_DATABASE_URL=postgresql://postgres.bjidrhoniciczqkhazqv:REDACTED_PASSWORD@aws-1-us-west-2.pooler.supabase.com:6543/postgres
     image: 982534388133.dkr.ecr.us-east-1.amazonaws.com/orbe-systems-api:latest
     ports:
     - 8000:8000
@@ -42,10 +40,11 @@ services:
     container_name: inho_backend
     depends_on:
     - db
+    env_file:
+    - ./inho_backend/.env
     environment:
     - REDIS_URL=redis://redis:6379/1
     - SCHEMA=inho
-    - DATABASE_URL=postgresql+asyncpg://postgres.bjidrhoniciczqkhazqv:REDACTED_PASSWORD@aws-1-us-west-2.pooler.supabase.com:6543/postgres
     ports:
     - 8001:8000
     restart: always

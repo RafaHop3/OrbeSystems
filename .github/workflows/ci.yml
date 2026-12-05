@@ -52,13 +52,15 @@ jobs:
           cd inho_backend
           python -m pytest -v tests/ --ignore=tests/test_playwright_automator.py
         env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL || 'sqlite+aiosqlite:///./test_inho.db' }}
-          JWT_SECRET_KEY: ${{ secrets.JWT_SECRET_KEY || 'ci-testing-jwt-secret-key-32chars-min' }}
-          SECRET_KEY: ${{ secrets.JWT_SECRET_KEY || 'ci-testing-jwt-secret-key-32chars-min' }}
-          FERNET_KEYS: ${{ secrets.FERNET_KEYS || 't_ci_fernet_key_mock_32_bytes_base64_hash=' }}
-          INHO_SYSTEM_SECRET: ${{ secrets.INHO_SYSTEM_SECRET || 'ci-inho-system-secret-token' }}
-          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY || 'sk_test_mock_ci_testing_stripe_key_12345' }}
-          STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET || 'whsec_test_mock_webhook_secret' }}
+          APP_ENV: test
+          DATABASE_URL: sqlite+aiosqlite:///./test_inho.db
+          JWT_SECRET_KEY: ci-testing-jwt-secret-key-32chars-min
+          SECRET_KEY: ci-testing-jwt-secret-key-32chars-min
+          FERNET_KEYS: t_ci_fernet_key_mock_32_bytes_base64_hash=
+          INHO_SYSTEM_SECRET: ci-inho-system-secret-token
+          WHATSAPP_WEBHOOK_SECRET: ci-whatsapp-webhook-secret-token
+          STRIPE_SECRET_KEY: sk_test_mock_ci_testing_stripe_key_12345
+          STRIPE_WEBHOOK_SECRET: whsec_test_mock_webhook_secret
 
       - name: Security Vulnerability Scan (Bandit)
         run: |

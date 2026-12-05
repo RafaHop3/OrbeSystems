@@ -10,23 +10,21 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
 
   redis:
     image: redis:7-alpine
     container_name: orbe_redis
     restart: always
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
 
   backend:
     build: ./backend
     container_name: orbe_backend
     restart: always
     environment:
-      - DATABASE_URL=postgresql://orbe_admin:REDACTED_DB_PASSWORD@db:5432/orbesystems
       - REDIS_URL=redis://redis:6379/0
-    # Opcional: Se preencher o .env em bash no EC2, remova o comentário abaixo
     env_file:
       - ./backend/.env
     ports:
@@ -50,8 +48,10 @@ services:
     build: ./whatsapp_bot
     container_name: orbe_whatsapp
     restart: always
+    env_file:
+      - ./inho_backend/.env
     ports:
-      - "3001:3001"
+      - "127.0.0.1:3001:3001"
     volumes:
       - ./whatsapp_bot/auth_info_baileys:/app/auth_info_baileys
 

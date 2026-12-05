@@ -5,16 +5,16 @@ instance_id = "i-058e26140671b3254"
 
 # IMPORTANTE: NUNCA rodar `docker-compose build` direto na EC2 t2/t3.micro (1GB RAM),
 # pois o build consome 100% da RAM e trava o host por OOM.
-# Usamos git reset + docker cp + docker restart (zero overhead de memória, < 5s).
+# Usamos git reset + up -d --no-build --force-recreate + docker cp (recarrega .env sem OOM).
 commands = [
     "sudo -u ubuntu sh -c 'cd /home/ubuntu/OrbeSystems && git fetch origin main && git reset --hard origin/main'",
     "cd /home/ubuntu/OrbeSystems",
-    "sudo docker start orbe_backend inho_backend orbe_whatsapp || sudo docker-compose -f ec2_compose.yml up -d",
+    "sudo docker compose -f ec2_compose.yml up -d --no-build --force-recreate backend inho_backend || sudo docker-compose -f ec2_compose.yml up -d --no-build --force-recreate backend inho_backend",
     "sudo docker cp backend/routes/admin_inho.py orbe_backend:/app/routes/admin_inho.py || true",
     "sudo docker cp inho_backend/. inho_backend:/app/",
     "sudo docker cp whatsapp_bot/index.js orbe_whatsapp:/app/index.js || true",
     "sudo docker restart orbe_backend inho_backend orbe_whatsapp",
-    "sleep 15",
+    "sleep 12",
     "curl -s http://localhost:8000/health && echo '' && curl -s http://localhost:8001/health"
 ]
 

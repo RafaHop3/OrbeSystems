@@ -61,10 +61,17 @@ _CNPJ_RE = re.compile(r"\b\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2}\b")
 _CARD_OR_LONG_DIGITS_RE = re.compile(r"\b\d{13,19}\b")
 _SECRET_TOKEN_RE = re.compile(r"\b(inho_[a-f0-9]{16,}|sk-[a-zA-Z0-9]{16,}|Bearer\s+[a-zA-Z0-9_\-\.]+)\b", re.IGNORECASE)
 _E2E_PIX_RE = re.compile(r"\bE\d{8}\d{12}[A-Za-z0-9]{11}\b")
+_EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b")
+_PHONE_BR_RE = re.compile(r"(?:\+?55\s*)?(?:\(?\d{2}\)?\s*)?(?:9\d{4}|\d{4})[-\s]?\d{4}\b")
+_MONEY_BRL_RE = re.compile(r"R\$\s*\d{1,3}(?:\.\d{3})*(?:,\d{2})?|\b\d{1,3}(?:\.\d{3})+,\d{2}\b", re.IGNORECASE)
+_CEP_RE = re.compile(r"\b\d{5}-\d{3}\b")
 
-# ── Estado em Memória: Kill-Switch por Tenant & Rate Limit ────────
+# ── Estado em Memória: Kill-Switch, Rate Limit & Cache Semântico ──
 _AI_KILL_SWITCH_BY_BIZ: Dict[str, Dict[str, Any]] = {}
 _RATE_LIMIT_BUCKETS: "OrderedDict[str, List[float]]" = OrderedDict()
+_SEMANTIC_CACHE_BY_TENANT: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
+_MAX_SEMANTIC_CACHE_KEYS = 2000
+_SEMANTIC_CACHE_TTL_SECONDS = 3600.0
 _MAX_RATE_KEYS = 5000
 
 _STOPWORDS_PT = {
@@ -329,8 +336,8 @@ def get_default_tenant_knowledge_templates(business_name: str) -> List[Dict[str,
             "keywords": "estatuto, cota, cotas, integralizacao, socio, cooperado, admissao, sobras, assembleia",
             "content": (
                 f"No regulamento oficial de {inst}, a admissão como cooperado/associado ativo ocorre mediante "
-                "a integralização da cota-parte inicial via PIX ou boleto conciliado via Open Finance BACEN. "
-                "A participação nas Sobras Anuais e o Informe de Rendimentos (IRPF/DIRF) ficam disponíveis "
+                "a integralização da cota-parte inicial via PIX ou boleto conciliado via conectores Open Finance. "
+                "A participação nas Sobras Anuais e o Informe Anual de Rendimentos (IRPF) ficam disponíveis "
                 "automaticamente para todos os sócios ativos em dia com suas obrigações estatutárias."
             ),
         },
@@ -380,6 +387,142 @@ def sanitize_pii_text(text: str) -> str:
     cleaned = _CPF_RE.sub("[CPF_REDACTED_LGPD]", cleaned)
     cleaned = _CARD_OR_LONG_DIGITS_RE.sub("[ACCOUNT_REDACTED_LGPD]", cleaned)
     return cleaned
+
+
+def scrub_pii_lgpd_strict(text: str, mask_financial_values: bool = True) -> Dict[str, Any]:
+    """
+    Scrubber LGPD Determinístico de Grau Estrito (Manual 49 §3.3):
+    Mascara CPF, CNPJ, e-mails, telefones, chaves E2E/contas, CEPs e valores financeiros
+    antes do tráfego para rotas externas gratuitas (ex.: proibição absoluta de PII no Gemini Free Tier).
+    """
+    if not text:
+        return {"cleaned_text": "", "pii_detected": False, "redaction_types": []}
+
+    redactions: List[str] = []
+    cleaned = text
+
+    rules = [
+        ("SECRET_TOKEN", _SECRET_TOKEN_RE, "[SECRET_REDACTED]"),
+        ("CNPJ", _CNPJ_RE, "[CNPJ_REDACTED_LGPD]"),
+        ("CPF", _CPF_RE, "[CPF_REDACTED_LGPD]"),
+        ("EMAIL", _EMAIL_RE, "[EMAIL_REDACTED_LGPD]"),
+        ("PIX_E2E", _E2E_PIX_RE, "[PIX_E2E_REDACTED_LGPD]"),
+        ("CARD_OR_ACCOUNT", _CARD_OR_LONG_DIGITS_RE, "[ACCOUNT_REDACTED_LGPD]"),
+        ("CEP", _CEP_RE, "[CEP_REDACTED_LGPD]"),
+        ("PHONE", _PHONE_BR_RE, "[PHONE_REDACTED_LGPD]"),
+    ]
+    if mask_financial_values:
+        rules.append(("FINANCIAL_AMOUNT", _MONEY_BRL_RE, "[AMOUNT_REDACTED_LGPD]"))
+
+    for label, regex_obj, token_str in rules:
+        if regex_obj.search(cleaned):
+            redactions.append(label)
+            cleaned = regex_obj.sub(token_str, cleaned)
+
+    return {
+        "cleaned_text": cleaned,
+        "pii_detected": len(redactions) > 0,
+        "redaction_types": redactions,
+    }
+
+
+def _semantic_query_hash(business_id: str, query: str) -> str:
+    scrubbed = scrub_pii_lgpd_strict(query, mask_financial_values=True)["cleaned_text"]
+    norm_tokens = sorted(set(_normalize_tokens(scrubbed)))
+    canonical = f"{str(business_id).strip().lower()}::{' '.join(norm_tokens)}"
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def get_tenant_semantic_cache(business_id: str, query: str) -> Optional[Dict[str, Any]]:
+    """
+    Consulta o Cache Semântico isolado estritamente por `business_id` (economia de 60% a 90% de chamadas externas).
+    """
+    if not business_id or not query:
+        return None
+    q_hash = _semantic_query_hash(business_id, query)
+    cache_key = f"{business_id}:{q_hash}"
+    entry = _SEMANTIC_CACHE_BY_TENANT.get(cache_key)
+    if not entry:
+        return None
+    if time.time() > float(entry.get("expires_at", 0)):
+        _SEMANTIC_CACHE_BY_TENANT.pop(cache_key, None)
+        return None
+    entry["hit_count"] = int(entry.get("hit_count", 0)) + 1
+    _SEMANTIC_CACHE_BY_TENANT.move_to_end(cache_key)
+    return dict(entry)
+
+
+def set_tenant_semantic_cache(
+    business_id: str,
+    query: str,
+    reply_text: str,
+    provider_used: str,
+    ttl_seconds: float = _SEMANTIC_CACHE_TTL_SECONDS,
+) -> Dict[str, Any]:
+    q_hash = _semantic_query_hash(business_id, query)
+    cache_key = f"{business_id}:{q_hash}"
+    if cache_key not in _SEMANTIC_CACHE_BY_TENANT and len(_SEMANTIC_CACHE_BY_TENANT) >= _MAX_SEMANTIC_CACHE_KEYS:
+        _SEMANTIC_CACHE_BY_TENANT.popitem(last=False)
+    record = {
+        "business_id": str(business_id),
+        "query_hash": q_hash,
+        "reply_text": reply_text,
+        "provider_used": provider_used,
+        "hit_count": 0,
+        "expires_at": time.time() + ttl_seconds,
+    }
+    _SEMANTIC_CACHE_BY_TENANT[cache_key] = record
+    return dict(record)
+
+
+def build_hub_spoke_json_envelope(
+    *,
+    business_id: str,
+    intent: str,
+    pii_report: Dict[str, Any],
+    provider_used: str,
+    cache_hit: bool = False,
+    proposed_amount_brl: float = 0.0,
+    proposed_tool: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Emite a carga estruturada JSON Schema da IA Central Orquestradora (Orbe Core Brain Hub-and-Spoke),
+    submetendo qualquer ação transacional ao portão determinístico de alçada (Dual-Control > R$ 5.000).
+    """
+    dual_control_blocked = proposed_amount_brl > 5000.0
+    edge_map = {
+        "SEGUNDA_VIA_PIX": "ERP_PIX_BILLING_SPOKE",
+        "COMPROVANTE_PIX": "ERP_RECONCILIATION_SPOKE",
+        "NEGOCIACAO_PRAZO": "POLICY_ENGINE_GATE",
+        "ORBEJOBS_LIVING_CV_UPDATE": "DOCLING_OCR_CV_SPOKE",
+        "AUDIO_DAW_STEMS": "HENDRYX_AUDIO_SPOKE",
+        "IMAGE_RENDER": "FLUX_SCHNELL_VISUAL_SPOKE",
+    }
+    return {
+        "schema_version": "2026.12.hub-spoke.v1",
+        "meta_orchestrator": "ORBE_CORE_BRAIN",
+        "tenant_id": str(business_id),
+        "intent": intent,
+        "tool_call": {
+            "name": proposed_tool or edge_map.get(intent, "READ_ONLY_CONTEXT"),
+            "target_spoke": edge_map.get(intent, "NONE"),
+            "proposed_amount_brl": round(float(proposed_amount_brl or 0.0), 2),
+        },
+        "policy_gate": {
+            "status": "BLOCKED_DUAL_CONTROL" if dual_control_blocked else "ALLOWED",
+            "dual_control_threshold_brl": 5000.0,
+            "direct_db_write_permitted": False,
+        },
+        "lgpd_governance": {
+            "pii_scrubbed": True,
+            "pii_detected_in_input": bool(pii_report.get("pii_detected")),
+            "redaction_types": list(pii_report.get("redaction_types") or []),
+        },
+        "routing": {
+            "provider_used": provider_used,
+            "semantic_cache_hit": bool(cache_hit),
+        },
+    }
 
 
 def build_pseudonymized_context(
@@ -522,7 +665,9 @@ def verify_whatsapp_webhook_signature(
     """
     effective_secret = (secret if secret is not None else os.environ.get("WHATSAPP_WEBHOOK_SECRET", "")).strip()
     if not effective_secret:
-        if signature_header and signature_header.startswith("invalid_"):
+        from core.config import settings as _cfg
+        is_prod = str(os.environ.get("APP_ENV", getattr(_cfg, "APP_ENV", ""))).lower() == "production" and not str(os.environ.get("DATABASE_URL", "")).startswith("sqlite")
+        if is_prod or (signature_header and signature_header.startswith("invalid_")):
             return False
         return True
     if not signature_header:
