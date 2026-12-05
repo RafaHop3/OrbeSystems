@@ -190,8 +190,12 @@ async def create_cooperado(
     current_user: User = Depends(get_current_user)
 ):
     import re
+    from core.entitlements import ensure_plan_feature
     from routers.crm import get_uuid
     business = await _get_user_business(db, current_user)
+    role_str = (current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role or "")).strip().lower()
+    if role_str not in ("super_admin", "superadmin"):
+        ensure_plan_feature(business, "cooperativa_module_enabled")
     b_id = get_uuid(business.id)
     clean_doc = re.sub(r"\D", "", payload.document or "")
 
@@ -253,8 +257,12 @@ async def list_cooperados(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
+    from core.entitlements import ensure_plan_feature
     from routers.crm import get_uuid
     business = await _get_user_business(db, current_user)
+    role_str = (current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role or "")).strip().lower()
+    if role_str not in ("super_admin", "superadmin"):
+        ensure_plan_feature(business, "cooperativa_module_enabled")
     b_id = get_uuid(business.id)
     query = select(Cooperado).where(Cooperado.business_id == b_id)
 
@@ -455,8 +463,12 @@ async def preview_rateio_sobras(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    from core.entitlements import ensure_plan_feature
     from routers.crm import get_uuid
     business = await _get_user_business(db, current_user)
+    role_str = (current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role or "")).strip().lower()
+    if role_str not in ("super_admin", "superadmin"):
+        ensure_plan_feature(business, "cooperativa_module_enabled")
     b_id = get_uuid(business.id)
     yr = ano_base or datetime.now(timezone.utc).year
     return await _compute_rateio_sobras_data(db, b_id, montante_sobras, yr)

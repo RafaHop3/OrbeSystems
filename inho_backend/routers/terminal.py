@@ -90,22 +90,32 @@ class CancelTerminalPaymentRequest(BaseModel):
 # ── Helpers ──────────────────────────────────────────────────────────
 
 async def _get_tenant_business(db: AsyncSession, user: User) -> Business:
-    res = await db.execute(select(Business).where(Business.user_id == user.id))
-    biz = res.scalars().first()
-    if not biz:
-        res = await db.execute(select(Business).limit(1))
+    from core.entitlements import ensure_plan_feature
+    from routers.billing import _get_user_business
+    biz = None
+    try:
+        biz = await _get_user_business(db, user)
+    except HTTPException:
+        res = await db.execute(select(Business).where(Business.user_id == user.id))
         biz = res.scalars().first()
+        if not biz and str(os.environ.get("DATABASE_URL", "")).startswith("sqlite"):
+            res = await db.execute(select(Business).limit(1))
+            biz = res.scalars().first()
     if not biz:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Nenhuma organização cadastrada para este operador."
         )
+    role_str = (user.role.value if hasattr(user.role, "value") else str(user.role or "")).strip().lower()
+    if role_str not in ("super_admin", "superadmin"):
+        ensure_plan_feature(biz, "pdv_terminal_enabled")
     return biz
 
 
 def _setup_stripe_key():
     key = settings.STRIPE_SECRET_KEY or os.getenv("STRIPE_SECRET_KEY", "")
-    stripe.api_key = key
+    if stripe is not None:
+        stripe.api_key = key
     return key
 
 
@@ -120,10 +130,10 @@ async def create_connection_token(
     Gera um ConnectionToken do Stripe Terminal.
     Utilizado pelo frontend / aplicativo de PDV para autenticar com a maquininha.
     """
-    key = _setup_stripe_key()
     biz = await _get_tenant_business(db, current_user)
+    key = _setup_stripe_key()
 
-    if key and not key.startswith("sk_test_dummy") and not key.startswith("sk_test_mock") and not key.startswith("CHANGE_ME"):
+    if stripe is not None and key and not key.startswith("sk_test_dummy") and not key.startswith("sk_test_mock") and not key.startswith("CHANGE_ME"):
         try:
             token = stripe.terminal.ConnectionToken.create()
             return ConnectionTokenResponse(secret=token.secret, business_id=str(biz.id))
@@ -157,7 +167,7 @@ async def register_terminal_reader(
     serial = f"WPOS_{uuid.uuid4().hex[:8].upper()}"
 
     location_id = payload.location_id
-    if not (payload.registration_code.startswith("simulated-") or payload.registration_code.startswith("sim-")) and key and not key.startswith("sk_test_dummy") and not key.startswith("sk_test_mock") and not key.startswith("CHANGE_ME"):
+    if stripe is not None and not (payload.registration_code.startswith("simulated-") or payload.registration_code.startswith("sim-")) and key and not key.startswith("sk_test_dummy") and not key.startswith("sk_test_mock") and not key.startswith("CHANGE_ME"):
         try:
             if not location_id:
                 # Obter ou criar localização comercial no Stripe Terminal
@@ -276,7 +286,7 @@ async def create_and_process_terminal_payment(
     client_sec = f"{pi_id}_secret_{uuid.uuid4().hex[:8]}"
     pi_status = "in_progress_on_reader"
 
-    if key and not reader.stripe_reader_id.startswith("tmr_sim_") and not key.startswith("sk_test_dummy") and not key.startswith("sk_test_mock") and not key.startswith("CHANGE_ME"):
+    if stripe is not None and key and not reader.stripe_reader_id.startswith("tmr_sim_") and not key.startswith("sk_test_dummy") and not key.startswith("sk_test_mock") and not key.startswith("CHANGE_ME"):
         try:
             # 1. Criar PaymentIntent presencial
             pi = stripe.PaymentIntent.create(
@@ -358,7 +368,7 @@ async def cancel_terminal_payment(
     if not reader:
         raise HTTPException(status_code=404, detail="Maquininha não encontrada.")
 
-    if key and not reader.stripe_reader_id.startswith("tmr_sim_") and not key.startswith("sk_test_dummy") and not key.startswith("sk_test_mock") and not key.startswith("CHANGE_ME"):
+    if stripe is not None and key and not reader.stripe_reader_id.startswith("tmr_sim_") and not key.startswith("sk_test_dummy") and not key.startswith("sk_test_mock") and not key.startswith("CHANGE_ME"):
         try:
             stripe.terminal.Reader.cancel_action(reader.stripe_reader_id)
         except Exception as exc:

@@ -46,8 +46,8 @@ async def _get_token(client: AsyncClient) -> str:
             " VALUES (:id, :email, :pw, :role, 1, 'active', datetime('now'))"
         ), {"id": uid, "email": "test@inho.io", "pw": pw_hash, "role": "admin"})
         await conn.execute(text(
-            "INSERT INTO businesses (id, user_id, name, category, cashflow_horizon_months, created_at, updated_at)"
-            " VALUES (:id, :uid, 'Test Business', 'OUTROS', 6, datetime('now'), datetime('now'))"
+            "INSERT INTO businesses (id, user_id, name, category, plan_tier, cooperativa_module_enabled, cashflow_horizon_months, created_at, updated_at)"
+            " VALUES (:id, :uid, 'Test Business', 'COOPERATIVA', 'INHO_COOPERATIVA_OURO', 1, 6, datetime('now'), datetime('now'))"
         ), {"id": biz_id, "uid": uid})
         await conn.execute(text(
             "INSERT INTO business_operators (id, business_id, user_id, created_at)"

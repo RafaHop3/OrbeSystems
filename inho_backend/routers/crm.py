@@ -1450,7 +1450,11 @@ async def create_cbm_campaign(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    from core.entitlements import ensure_plan_feature
     business = await _biz(db, current_user)
+    role_str = (current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role or "")).strip().lower()
+    if role_str not in ("super_admin", "superadmin"):
+        ensure_plan_feature(business, "cbm_predictive_enabled")
     b_id = get_uuid(business.id)
 
     clean_channels = [ch.strip().upper() for ch in (payload.channels or ["WHATSAPP"]) if ch.strip()]
@@ -1678,8 +1682,23 @@ async def create_tenant_ai_knowledge(
     """
     Adiciona uma nova diretriz/regulamento à Base RAG exclusiva da instituição (business_id).
     """
+    from core.entitlements import ensure_plan_feature
     business = await _biz(db, current_user)
+    role_str = (current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role or "")).strip().lower()
+    ent = None
+    if role_str not in ("super_admin", "superadmin"):
+        ent = ensure_plan_feature(business, "ai_rag_enabled")
     b_id = get_uuid(business.id)
+    if ent and int(ent.get("ai_rag_max_chunks", 0) or 0) > 0:
+        curr_chunks = (
+            await db.execute(select(func.count(AIKnowledgeChunk.id)).where(AIKnowledgeChunk.business_id == b_id))
+        ).scalar() or 0
+        max_chunks = int(ent["ai_rag_max_chunks"])
+        if curr_chunks >= max_chunks:
+            raise HTTPException(
+                status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                detail=f"QUOTA_EXCEEDED: Limite de diretrizes RAG atingido ({curr_chunks}/{max_chunks}) no plano {ent['plan_tier']}. Amplie para o plano Enterprise & Corporativo para base ilimitada.",
+            )
     title_clean = (payload.title or "").strip()
     content_clean = (payload.content or "").strip()
     if not title_clean or not content_clean:
@@ -1807,7 +1826,11 @@ async def upload_statute_document(
     - Persiste os chunks na tabela inho.ai_knowledge_chunks com isolamento estrito por business_id / RLS
     - Registra auditoria completa em inho.audit_logs
     """
+    from core.entitlements import ensure_plan_feature
     business = await _biz(db, current_user)
+    role_str = (current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role or "")).strip().lower()
+    if role_str not in ("super_admin", "superadmin"):
+        ensure_plan_feature(business, "ai_rag_enabled")
     b_id = get_uuid(business.id)
 
     filename = (file.filename or "estatuto.txt").strip()

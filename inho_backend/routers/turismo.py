@@ -51,7 +51,12 @@ def _sid(val: Any) -> str:
 
 
 async def _biz(db: AsyncSession, user: User) -> Business:
-    return await _get_user_business(db, user)
+    from core.entitlements import ensure_plan_feature
+    biz = await _get_user_business(db, user)
+    role_str = (user.role.value if hasattr(user.role, "value") else str(user.role or "")).strip().lower()
+    if role_str not in ("super_admin", "superadmin"):
+        ensure_plan_feature(biz, "turismo_module_enabled")
+    return biz
 
 
 def _compute_semaphore(used: int, limit_yr: int) -> str:

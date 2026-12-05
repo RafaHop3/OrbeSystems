@@ -36,15 +36,23 @@ class BusinessResponse(BaseModel):
     logo_url: str | None = None
     cashflow_horizon_months: int = 6
 
-    # ── Controle de Plano & Franquias (05/11/2026) ──
+    # ── Controle de Plano, Vertical & Entitlements (Manuais 21 & 49) ──
     plan_tier: str = "INHO_ESSENCIAL"
     billing_cycle: str = "MONTHLY"
+    vertical_type: str = "SERVICOS_B2B"
     monthly_price_cents: int = 29000
     max_operators: int = 3
     ai_rag_enabled: bool = False
+    ai_rag_max_chunks: int = 0
     cbm_predictive_enabled: bool = False
     cooperativa_module_enabled: bool = False
+    turismo_module_enabled: bool = False
+    pdv_terminal_enabled: bool = True
     monthly_ai_quota: int = 500
+    monthly_ai_used: int = 0
+    ai_tier_profile: str = "TUTORA_FREE"
+    subscription_status: str = "active"
+    entitlements_customized: bool = False
 
     model_config = ConfigDict(from_attributes=True)
 
