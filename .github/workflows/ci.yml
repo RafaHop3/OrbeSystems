@@ -58,7 +58,6 @@ jobs:
           SECRET_KEY: ci-testing-jwt-secret-key-32chars-min
           FERNET_KEYS: t_ci_fernet_key_mock_32_bytes_base64_hash=
           INHO_SYSTEM_SECRET: ci-inho-system-secret-token
-          WHATSAPP_WEBHOOK_SECRET: ci-whatsapp-webhook-secret-token
           STRIPE_SECRET_KEY: sk_test_mock_ci_testing_stripe_key_12345
           STRIPE_WEBHOOK_SECRET: whsec_test_mock_webhook_secret
 
