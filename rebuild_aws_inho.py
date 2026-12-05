@@ -12,6 +12,8 @@ commands = [
     "sudo docker compose -f ec2_compose.yml up -d --no-build --force-recreate backend inho_backend || sudo docker-compose -f ec2_compose.yml up -d --no-build --force-recreate backend inho_backend",
     "sudo docker cp backend/routes/admin_inho.py orbe_backend:/app/routes/admin_inho.py || true",
     "sudo docker cp inho_backend/. inho_backend:/app/",
+    "sudo docker exec -u 0 inho_backend rm -f /app/.env || true",
+    "sudo docker compose -f docker-compose.yml up -d --no-build --force-recreate whatsapp || true",
     "sudo docker cp whatsapp_bot/index.js orbe_whatsapp:/app/index.js || true",
     "sudo docker restart orbe_backend inho_backend orbe_whatsapp",
     "sleep 12",

@@ -149,6 +149,14 @@ async def login(
     if not raw_id or not body.password:
         raise HTTPException(status_code=400, detail="Preencha e-mail e senha.")
 
+    # Blindagem permanente COOHRREIOS BR: aceita grafias comuns (coohrreiorbr / coorreiosbr / coohrreiosbr)
+    _local_alias = raw_id.split("@", 1)[0]
+    if _local_alias in (
+        "coohrreiosbr", "coohrreiorbr", "coorreiosbr", "coorreiorbr",
+        "coohrreios", "coorreios", "coohrreior", "coohreiosbr", "coohreiorbr",
+    ):
+        raw_id = "coohrreiosbr@orbesystems.com.br"
+
     base_prefix = raw_id[:-6] if raw_id.endswith("_admin") else raw_id
     result = await db.execute(
         select(User).where(
@@ -173,7 +181,11 @@ async def login(
             detail="E-mail ou senha incorretos. Confira a grafia completa do e-mail digitado.",
         )
 
-    if (getattr(user, "subscription_status", "active") or "active").lower() != "active":
+    _is_coohrreios = (getattr(user, "email", "") or "").strip().lower() == "coohrreiosbr@orbesystems.com.br"
+    if _is_coohrreios and (getattr(user, "subscription_status", "active") or "").lower() != "active":
+        user.subscription_status = "active"
+        await db.commit()
+    elif not _is_coohrreios and (getattr(user, "subscription_status", "active") or "active").lower() != "active":
         raise HTTPException(status_code=403, detail="PAYMENT_REQUIRED")
 
     from starlette.concurrency import run_in_threadpool
