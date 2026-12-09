@@ -27,11 +27,11 @@ services:
     container_name: orbe_postgres
     environment:
       POSTGRES_DB: orbesystems
-      POSTGRES_PASSWORD: REDACTED_DB_PASSWORD
+      POSTGRES_PASSWORD: ${ORBE_POSTGRES_PASSWORD:?ORBE_POSTGRES_PASSWORD required in root .env}
       POSTGRES_USER: orbe_admin
     image: postgres:15-alpine
     ports:
-    - 5432:5432
+    - 127.0.0.1:5432:5432
     restart: always
     volumes:
     - postgres_data:/var/lib/postgresql/data
@@ -45,6 +45,16 @@ services:
     environment:
     - REDIS_URL=redis://redis:6379/1
     - SCHEMA=inho
+    healthcheck:
+      test:
+      - CMD
+      - python
+      - -c
+      - "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health', timeout=8).status == 200 else 1)"
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
     ports:
     - 8001:8000
     restart: always
@@ -52,7 +62,7 @@ services:
     container_name: orbe_redis
     image: redis:7-alpine
     ports:
-    - 6379:6379
+    - 127.0.0.1:6379:6379
     restart: always
 volumes:
   postgres_data: null

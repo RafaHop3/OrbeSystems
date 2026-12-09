@@ -38,22 +38,8 @@ router = APIRouter(prefix="/auth", tags=["Auth"])
 # FIX: Rate limiter especifico para rotas de autenticacao (mais restritivo)
 _limiter = Limiter(key_func=get_remote_address)
 
-def _is_user_mfa_enabled(user: User) -> bool:
-    """
-    Verifica se o 2FA deve ser cobrado no login.
-    Em produção, o 2FA está temporariamente desativado por padrão (a menos que ENFORCE_MANDATORY_MFA=true),
-    permitindo login direto com e-mail e senha sem bloquear usuários cujo Authenticator esteja dessincronizado.
-    """
-    if not _is_mandatory_mfa_active():
-        return False
-    val = getattr(user, "is_mfa_enabled", False)
-    if isinstance(val, str):
-        return val.strip().lower() in ("true", "1", "t", "yes")
-    return bool(val)
-
-
 def _is_mandatory_mfa_active() -> bool:
-    """Exige Authenticator App somente quando ENFORCE_MANDATORY_MFA=true."""
+    """Exige Authenticator App globalmente (todos os perfis) quando ENFORCE_MANDATORY_MFA=true."""
     env_val = os.environ.get("ENFORCE_MANDATORY_MFA", "").strip().lower()
     if env_val in ("true", "1", "yes"):
         return True
@@ -62,6 +48,40 @@ def _is_mandatory_mfa_active() -> bool:
     if os.environ.get("DATABASE_URL", "").startswith("sqlite"):
         return False
     return bool(getattr(settings, "ENFORCE_MANDATORY_MFA", False))
+
+
+def _is_admin_mfa_active() -> bool:
+    """Exige Authenticator App especificamente para admin e super_admin quando ENFORCE_ADMIN_MFA=true."""
+    env_val = os.environ.get("ENFORCE_ADMIN_MFA", "").strip().lower()
+    if env_val in ("true", "1", "yes"):
+        return True
+    if env_val in ("false", "0", "no"):
+        return False
+    if os.environ.get("DATABASE_URL", "").startswith("sqlite"):
+        return False
+    return bool(getattr(settings, "ENFORCE_ADMIN_MFA", False))
+
+
+def _is_mandatory_mfa_active_for_user(user: User) -> bool:
+    """Determina se o perfil do usuário exige 2FA TOTP obrigatório."""
+    if _is_mandatory_mfa_active():
+        return True
+    if _is_admin_mfa_active():
+        role_str = (user.role.value if hasattr(user.role, "value") else str(user.role or "")).strip().lower()
+        return role_str in ("super_admin", "superadmin", "admin")
+    return False
+
+
+def _is_user_mfa_enabled(user: User) -> bool:
+    """
+    Verifica se o 2FA deve ser cobrado no login (global via ENFORCE_MANDATORY_MFA ou somente admins via ENFORCE_ADMIN_MFA).
+    """
+    if not _is_mandatory_mfa_active_for_user(user):
+        return False
+    val = getattr(user, "is_mfa_enabled", False)
+    if isinstance(val, str):
+        return val.strip().lower() in ("true", "1", "t", "yes")
+    return bool(val)
 
 
 def _create_mfa_enrollment_token(user_id: str) -> str:
@@ -257,7 +277,7 @@ async def login(
 
         # Successful verification -> Reset rate limiter
         mfa_limiter.reset(user.email)
-    elif _is_mandatory_mfa_active():
+    elif _is_mandatory_mfa_active_for_user(user):
         if not user.otp_secret:
             plain_secret = pyotp.random_base32()
             user.otp_secret = encrypt_secret(plain_secret)
@@ -300,7 +320,8 @@ async def login(
         secure=settings.APP_ENV == "production",
         samesite="lax",
         domain=".orbesystems.com.br" if settings.APP_ENV == "production" else None,
-        max_age=7 * 86400  # 7 days
+        max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400,
+        path="/api/v1/auth",
     )
 
     needs_rehash = bool(
@@ -336,6 +357,9 @@ async def refresh(
     if not refresh_token:
         raise HTTPException(status_code=401, detail="Refresh token ausente no cookie")
 
+    if await token_blacklist.is_revoked_async(db, refresh_token):
+        raise HTTPException(status_code=401, detail="Refresh token revogado")
+
     payload = decode_token(refresh_token)
     if not payload or payload.get("type") != "refresh":
         raise HTTPException(status_code=401, detail="Refresh token invalido")
@@ -353,6 +377,11 @@ async def refresh(
     if not user or not user.is_active:
         raise HTTPException(status_code=401, detail="Usuario nao encontrado")
 
+    # Rotaciona e invalida o refresh token anterior no banco
+    await token_blacklist.revoke_async(
+        db, refresh_token, expire_seconds=settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400
+    )
+
     role_val    = user.role.value if hasattr(user.role, "value") else str(user.role)
     access      = create_access_token(str(user.id), role_val)
     refresh_new = create_refresh_token(str(user.id))
@@ -364,7 +393,8 @@ async def refresh(
         secure=settings.APP_ENV == "production",
         samesite="lax",
         domain=".orbesystems.com.br" if settings.APP_ENV == "production" else None,
-        max_age=7 * 86400
+        max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400,
+        path="/api/v1/auth",
     )
 
     from core.deps import record_active_user
@@ -376,18 +406,26 @@ async def refresh(
 async def logout(
     request: Request,
     response: Response,
+    db: AsyncSession = Depends(get_db),
 ):
-    # Extracts bearer token if present and revokes it
+    # Revoga access token e refresh token em memória + banco persistente (inho.revoked_tokens)
     auth_header = request.headers.get("Authorization")
     if auth_header and auth_header.startswith("Bearer "):
-        token = auth_header.split(" ")[1]
-        token_blacklist.revoke(token)
+        token = auth_header.split(" ", 1)[1].strip()
+        if token:
+            await token_blacklist.revoke_async(
+                db, token, expire_seconds=max(settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60, 3600)
+            )
 
     refresh_token = request.cookies.get("inho_refresh_token")
     if refresh_token:
-        token_blacklist.revoke(refresh_token)
+        await token_blacklist.revoke_async(
+            db, refresh_token, expire_seconds=settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400
+        )
 
-    response.delete_cookie("inho_refresh_token")
+    cookie_domain = ".orbesystems.com.br" if settings.APP_ENV == "production" else None
+    response.delete_cookie("inho_refresh_token", path="/api/v1/auth", domain=cookie_domain)
+    response.delete_cookie("inho_refresh_token", path="/", domain=cookie_domain)
     return None
 
 
@@ -791,7 +829,8 @@ async def welcome_setup_subscriber(
         secure=settings.APP_ENV == "production",
         samesite="lax",
         domain=".orbesystems.com.br" if settings.APP_ENV == "production" else None,
-        max_age=7 * 86400
+        max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400,
+        path="/api/v1/auth",
     )
 
     return {

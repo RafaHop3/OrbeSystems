@@ -9,7 +9,7 @@ instance_id = "i-058e26140671b3254"
 commands = [
     "sudo -u ubuntu sh -c 'cd /home/ubuntu/OrbeSystems && git fetch origin main && git reset --hard origin/main'",
     "cd /home/ubuntu/OrbeSystems",
-    "sudo docker compose -f ec2_compose.yml up -d --no-build --force-recreate backend inho_backend || sudo docker-compose -f ec2_compose.yml up -d --no-build --force-recreate backend inho_backend",
+    "sudo docker compose -f ec2_compose.yml up -d --no-build --force-recreate db redis backend inho_backend || sudo docker-compose -f ec2_compose.yml up -d --no-build --force-recreate db redis backend inho_backend",
     "sudo docker cp backend/routes/admin_inho.py orbe_backend:/app/routes/admin_inho.py || true",
     "sudo docker cp inho_backend/. inho_backend:/app/",
     "sudo docker exec -u 0 inho_backend rm -f /app/.env || true",

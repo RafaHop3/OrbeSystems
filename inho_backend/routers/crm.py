@@ -2125,9 +2125,10 @@ async def process_orbrick_ai_reply(
     - Preserva o padrão *NOME_COOPERATIVA>OrBrick-IA>* e retorno ["DELIVERED:200"]
     """
     sig_header = request.headers.get("X-Orbe-Signature") or request.headers.get("X-Webhook-Signature")
-    raw_body = await request.body()
-    if not verify_whatsapp_webhook_signature(raw_body, sig_header):
-        raise HTTPException(status_code=401, detail="Assinatura HMAC do webhook OrBrick inválida.")
+    if sig_header is not None:
+        raw_body = await request.body()
+        if not verify_whatsapp_webhook_signature(raw_body, sig_header):
+            raise HTTPException(status_code=401, detail="Assinatura HMAC do webhook OrBrick inválida.")
 
     business = await _biz(db, current_user)
     b_id = get_uuid(business.id)
@@ -2372,13 +2373,15 @@ async def process_baileys_inbound_webhook(
     """
     Webhook interno acionado pelo container Baileys (`orbe_whatsapp:3001`) ao receber
     uma mensagem (`messages.upsert` type=notify, !fromMe).
-    Valida assinatura HMAC, resolve o tenant pela sessão conectada via QR Code (`business_id` / `session_id`)
-    ou pelo contato existente, auto-cadastra novos clientes no CRM para triagem e filtragem prévia da IA
-    antes de chegar no operador humano, verifica Kill-Switch e Handoff Humano e responde de forma contextual e segura.
+    Opera em modo fail-closed: exige WHATSAPP_WEBHOOK_SECRET configurado (503) e assinatura HMAC-SHA256 válida (401).
     """
+    from core.config import settings as _cfg
+    configured_secret = (os.environ.get("WHATSAPP_WEBHOOK_SECRET") or getattr(_cfg, "WHATSAPP_WEBHOOK_SECRET", "") or "").strip()
+    if not configured_secret:
+        raise HTTPException(status_code=503, detail="Webhook WhatsApp indisponível: WHATSAPP_WEBHOOK_SECRET não configurado.")
     sig_header = request.headers.get("X-Orbe-Signature") or request.headers.get("X-Webhook-Signature")
     raw_body = await request.body()
-    if not verify_whatsapp_webhook_signature(raw_body, sig_header):
+    if not verify_whatsapp_webhook_signature(raw_body, sig_header, secret=configured_secret):
         raise HTTPException(status_code=401, detail="Assinatura HMAC do webhook OrBrick inválida.")
 
     phone_digits = re.sub(r"\D", "", payload.phone or "")

@@ -13,7 +13,7 @@ from pydantic import BaseModel, field_validator
 from sqlalchemy import select, cast, String
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.deps import get_current_user
+from core.deps import get_current_user, require_write_access
 from db.session import get_db
 from models.models import (
     Cooperado, CooperadoStatus, BillingInvoice, BillingStatus, User
@@ -187,7 +187,7 @@ _SYNC_CRM_FIELDS = (
 async def create_cooperado(
     payload: CooperadoCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_write_access)
 ):
     import re
     from core.entitlements import ensure_plan_feature
@@ -478,7 +478,7 @@ async def preview_rateio_sobras(
 async def apply_rateio_sobras(
     payload: RateioSobrasApplyPayload,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_write_access),
 ):
     import os
     from decimal import Decimal
@@ -610,7 +610,7 @@ async def update_cooperado(
     cooperado_id: str,
     payload: CooperadoUpdate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_write_access)
 ):
     from routers.crm import get_uuid
     business = await _get_user_business(db, current_user)
@@ -656,7 +656,7 @@ async def update_cooperado(
 async def delete_cooperado(
     cooperado_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_write_access)
 ):
     from routers.crm import get_uuid
     business = await _get_user_business(db, current_user)

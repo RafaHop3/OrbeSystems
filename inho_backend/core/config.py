@@ -5,22 +5,26 @@ Carrega variáveis de ambiente com Pydantic-Settings.
 from pydantic_settings import BaseSettings
 from pydantic import AnyUrl, field_validator
 from functools import lru_cache
+import os
 
 
 class Settings(BaseSettings):
     # ── App ─────────────────────────────────────────────────────
     APP_NAME: str = "INHO – Gestão Financeira e Impacto Social"
     APP_VERSION: str = "1.0.0"
-    APP_ENV: str = "development"           # development | production
-    DEBUG: bool = True
+    APP_ENV: str = "development"           # development | production | test
+    DEBUG: bool = False
 
     # ── Security ────────────────────────────────────────────────
     SECRET_KEY: str = "CHANGE_ME_IN_PRODUCTION_USE_OPENSSL_RAND"
+    FERNET_KEYS: str = ""
     ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
     ENFORCE_MANDATORY_MFA: bool = False
+    ENFORCE_ADMIN_MFA: bool = False
     INHO_SYSTEM_SECRET: str = ""
+    WHATSAPP_WEBHOOK_SECRET: str = ""
 
     # ── Database (PostgreSQL) ────────────────────────────────────
     DATABASE_URL: str = "postgresql+asyncpg://inho_user:REDACTED_PASSWORD@localhost:5432/inho_db"
@@ -31,7 +35,8 @@ class Settings(BaseSettings):
         "http://localhost:3000",
         "http://localhost:3001",
         "https://inho.orbesystems.com.br",
-        "https://www.orbesystems.com.br"
+        "https://www.orbesystems.com.br",
+        "https://orbesystems.com.br",
     ]
 
     # ── Rate Limiting ────────────────────────────────────────────
@@ -59,10 +64,31 @@ class Settings(BaseSettings):
         case_sensitive = True
         extra = "ignore"
 
+    def validate_production_security(self) -> None:
+        """Fail-closed boot guard: impede inicialização insegura em produção."""
+        is_prod = str(self.APP_ENV or "").strip().lower() == "production"
+        is_sqlite = str(os.environ.get("DATABASE_URL", self.DATABASE_URL or "")).startswith("sqlite")
+        if not is_prod or is_sqlite:
+            return
+        if self.DEBUG:
+            raise RuntimeError("FATAL [Security Guard]: DEBUG=True é estritamente proibido em produção.")
+        raw_secret = (self.SECRET_KEY or "").strip()
+        if not raw_secret or raw_secret.startswith("CHANGE_ME") or len(raw_secret) < 32:
+            raise RuntimeError(
+                "FATAL [Security Guard]: SECRET_KEY ausente, padrão ou fraca (< 32 caracteres) em produção."
+            )
+        raw_fernet = (os.environ.get("FERNET_KEYS") or self.FERNET_KEYS or "").strip()
+        if not raw_fernet:
+            raise RuntimeError(
+                "FATAL [Security Guard]: FERNET_KEYS dedicada é obrigatória em produção (desacoplada de SECRET_KEY)."
+            )
+
 
 @lru_cache()
 def get_settings() -> Settings:
-    return Settings()
+    cfg = Settings()
+    cfg.validate_production_security()
+    return cfg
 
 
 settings = get_settings()

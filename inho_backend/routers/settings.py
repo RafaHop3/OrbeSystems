@@ -21,7 +21,7 @@ router = APIRouter()
 
 def _require_admin(user: User):
     role_val = (user.role.value if hasattr(user.role, "value") else str(user.role or "")).strip().lower()
-    if role_val not in ("admin", "super_admin", "superadmin", "premium", "user"):
+    if role_val not in ("admin", "super_admin", "superadmin"):
         raise HTTPException(status_code=403, detail="Apenas administradores podem gerenciar configurações globais.")
 
 def _encrypt_key(key: str) -> str:
@@ -253,8 +253,8 @@ async def rotate_business_secrets(
                 rotated_banks += 1
 
         rotated_totp = 0
-        if getattr(current_user, "totp_secret", None):
-            current_user.totp_secret = rotate_secret(current_user.totp_secret)
+        if getattr(current_user, "otp_secret", None):
+            current_user.otp_secret = rotate_secret(current_user.otp_secret)
             rotated_totp = 1
 
         role_val = current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role)

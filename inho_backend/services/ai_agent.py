@@ -661,16 +661,16 @@ def verify_whatsapp_webhook_signature(
     secret: Optional[str] = None,
 ) -> bool:
     """
-    Valida assinatura HMAC-SHA256 para webhooks do orbe_whatsapp:3001.
+    Valida assinatura HMAC-SHA256 para webhooks do orbe_whatsapp:3001 em modo estritamente fail-closed.
+    Retorna False sempre que o segredo não estiver configurado ou a assinatura estiver ausente/inválida.
     """
-    effective_secret = (secret if secret is not None else os.environ.get("WHATSAPP_WEBHOOK_SECRET", "")).strip()
-    if not effective_secret:
-        from core.config import settings as _cfg
-        is_prod = str(os.environ.get("APP_ENV", getattr(_cfg, "APP_ENV", ""))).lower() == "production" and not str(os.environ.get("DATABASE_URL", "")).startswith("sqlite")
-        if is_prod or (signature_header and signature_header.startswith("invalid_")):
-            return False
-        return True
-    if not signature_header:
+    from core.config import settings as _cfg
+    effective_secret = (
+        secret
+        if secret is not None
+        else (os.environ.get("WHATSAPP_WEBHOOK_SECRET") or getattr(_cfg, "WHATSAPP_WEBHOOK_SECRET", "") or "")
+    ).strip()
+    if not effective_secret or not signature_header:
         return False
     sig = signature_header.strip()
     if sig.startswith("sha256="):

@@ -533,18 +533,34 @@ async def test_5_manual35_live_pdf_regressions_fixed(client: AsyncClient):
     assert r_md.status_code == 201, r_md.text
     assert r_md.json()["chunks_created"] >= 2
 
-    # S9: Webhook inbound com WhatsApp próprio do tenant (business_id / session_id)
-    # Auto-cadastra um cliente novo e a OrBrick-IA conversa e filtra antes do humano
+    # S9: Webhook inbound com WhatsApp próprio do tenant (business_id / session_id) — Fail-Closed HMAC-SHA256
+    import hashlib as _hashlib
+    import hmac as _hmac
+    import json as _json
+    wh_secret = "test-orbrick-hmac-secret-256bits"
+    os.environ["WHATSAPP_WEBHOOK_SECRET"] = wh_secret
     biz_sul_prefix = ctx["biz_sul"].replace("-", "")[:16]
+    wh_body_bytes = _json.dumps({
+        "phone": "5551987654321",
+        "incoming_message": "Olá, gostaria de um orçamento para contratar os serviços!",
+        "business_id": biz_sul_prefix,
+        "session_id": f"tenant_{biz_sul_prefix}",
+        "push_name": "Marina Lead WhatsApp",
+    }).encode("utf-8")
+
+    # Sem assinatura deve falhar fechado (401)
+    r_wh_unauth = await client.post(
+        "/api/v1/crm/whatsapp/webhook-inbound",
+        content=wh_body_bytes,
+        headers={"Content-Type": "application/json"},
+    )
+    assert r_wh_unauth.status_code == 401
+
+    wh_sig = _hmac.new(wh_secret.encode("utf-8"), wh_body_bytes, _hashlib.sha256).hexdigest()
     r_wh = await client.post(
         "/api/v1/crm/whatsapp/webhook-inbound",
-        json={
-            "phone": "5551987654321",
-            "incoming_message": "Olá, gostaria de um orçamento para contratar os serviços!",
-            "business_id": biz_sul_prefix,
-            "session_id": f"tenant_{biz_sul_prefix}",
-            "push_name": "Marina Lead WhatsApp",
-        },
+        content=wh_body_bytes,
+        headers={"Content-Type": "application/json", "X-Orbe-Signature": f"sha256={wh_sig}"},
     )
     assert r_wh.status_code == 200, r_wh.text
     wh_data = r_wh.json()

@@ -1,4 +1,3 @@
-import os
 import uuid
 from typing import List
 
@@ -6,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select, cast, String, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.deps import require_admin
+from core.deps import require_admin, normalize_user_role
 from db.session import get_db
 from models.models import User, Business, BusinessOperator, SalesOrder, PDVSale, AuditLog
 from routers.billing import _get_user_business
@@ -16,20 +15,14 @@ from schemas.admin_schemas import (
 
 router = APIRouter()
 
-# Donos da plataforma (visão global). Demais admins enxergam apenas o próprio tenant.
-_PLATFORM_OWNERS = {
-    e.strip().lower()
-    for e in os.environ.get("INHO_PLATFORM_OWNERS", "rafael@orbesystems.com.br").split(",")
-    if e.strip()
-}
-
 
 def _role_val(user: User) -> str:
-    return (user.role.value if hasattr(user.role, "value") else str(user.role or "")).strip().lower()
+    return normalize_user_role(user)
 
 
 def _is_platform_owner(user: User) -> bool:
-    return _role_val(user) in ("super_admin", "superadmin") or (user.email or "").strip().lower() in _PLATFORM_OWNERS
+    """Dono da plataforma definido exclusivamente pelo papel super_admin no banco (nunca por e-mail hardcoded)."""
+    return _role_val(user) in ("super_admin", "superadmin")
 
 
 def _require_owner(user: User) -> None:
@@ -118,6 +111,9 @@ async def update_user_role(
         raise HTTPException(status_code=404, detail="Usuario nao encontrado")
 
     user.role = role_update.role
+    from core.deps import _USER_CACHE
+    _USER_CACHE.pop(str(user.id), None)
+    _USER_CACHE.pop(str(user.email), None)
     await db.commit()
     user = (await db.execute(select(User).where(cast(User.id, String) == str(user_id)))).scalar_one()
     return user
@@ -140,6 +136,9 @@ async def update_user_status(
         raise HTTPException(status_code=404, detail="Usuario nao encontrado")
 
     user.is_active = status_update.is_active
+    from core.deps import _USER_CACHE
+    _USER_CACHE.pop(str(user.id), None)
+    _USER_CACHE.pop(str(user.email), None)
     await db.commit()
     user = (await db.execute(select(User).where(cast(User.id, String) == str(user_id)))).scalar_one()
     return user

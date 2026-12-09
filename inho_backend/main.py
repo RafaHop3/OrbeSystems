@@ -181,6 +181,9 @@ async def lifespan(app: FastAPI):
             "ALTER TABLE inho.businesses ADD COLUMN IF NOT EXISTS ai_tier_profile VARCHAR(30) NOT NULL DEFAULT 'TUTORA_FREE'",
             "ALTER TABLE inho.businesses ADD COLUMN IF NOT EXISTS subscription_status VARCHAR(20) NOT NULL DEFAULT 'active'",
             "ALTER TABLE inho.businesses ADD COLUMN IF NOT EXISTS entitlements_customized BOOLEAN NOT NULL DEFAULT FALSE",
+            "CREATE TABLE IF NOT EXISTS inho.revoked_tokens (token_hash VARCHAR(64) PRIMARY KEY, expires_at TIMESTAMPTZ NOT NULL, revoked_at TIMESTAMPTZ NOT NULL DEFAULT NOW())",
+            "CREATE INDEX IF NOT EXISTS ix_revoked_tokens_expires_at ON inho.revoked_tokens (expires_at)",
+            "DELETE FROM inho.revoked_tokens WHERE expires_at < NOW()",
             "CREATE TABLE IF NOT EXISTS inho.ai_semantic_cache (id UUID PRIMARY KEY, business_id UUID NOT NULL REFERENCES inho.businesses(id) ON DELETE CASCADE, query_hash VARCHAR(64) NOT NULL, normalized_query TEXT NOT NULL, response_text TEXT NOT NULL, provider_used VARCHAR(60) NOT NULL, pii_scrubbed BOOLEAN NOT NULL DEFAULT TRUE, hit_count INTEGER NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), expires_at TIMESTAMPTZ NOT NULL, CONSTRAINT uq_ai_semantic_cache_biz_hash UNIQUE (business_id, query_hash))",
             "CREATE INDEX IF NOT EXISTS ix_ai_semantic_cache_biz_exp ON inho.ai_semantic_cache (business_id, expires_at)",
             "ALTER TABLE inho.ai_semantic_cache ENABLE ROW LEVEL SECURITY",
@@ -271,6 +274,15 @@ async def lifespan(app: FastAPI):
                             )
                 
                 await conn.run_sync(verify_schema_integrity)
+
+        try:
+            from db.session import AsyncSessionLocal
+            from core.token_blacklist import token_blacklist
+            async with AsyncSessionLocal() as bl_db:
+                loaded_revoked = await token_blacklist.preload_from_db(bl_db)
+                logger.info(f"Blacklist persistente carregada: {loaded_revoked} tokens ativos.")
+        except Exception as bl_err:
+            logger.warning(f"Aviso ao pre-carregar revoked_tokens: {bl_err}")
 
         app.state.db_ready = True
         logger.info("Banco de dados conectado e esquema Inho (SaaS) perfeitamente sincronizado com sucesso!")
@@ -365,21 +377,34 @@ class XForwardedProtoMiddleware(BaseHTTPMiddleware):
 app.add_middleware(TelemetryMiddleware)
 app.add_middleware(XForwardedProtoMiddleware)
 
+import re as _re
+
+_PROD_ALLOWED_ORIGINS = [
+    "https://orbesystems.com.br",
+    "https://www.orbesystems.com.br",
+    "https://inho.orbesystems.com.br",
+    "https://inho-api.orbesystems.com.br",
+]
+_DEV_LOCAL_ORIGINS = [
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+    "http://localhost:8000",
+    "http://127.0.0.1:8000",
+    "http://localhost:3001",
+    "http://127.0.0.1:3001",
+]
+_IS_PROD_ENV = str(getattr(settings, "APP_ENV", "")).strip().lower() == "production"
+_EFFECTIVE_CORS_ORIGINS = list(_PROD_ALLOWED_ORIGINS) if _IS_PROD_ENV else (_PROD_ALLOWED_ORIGINS + _DEV_LOCAL_ORIGINS)
+_EFFECTIVE_CORS_REGEX = (
+    r"^https://(www\.|inho\.|inho-api\.)?orbesystems\.com\.br$"
+    if _IS_PROD_ENV
+    else r"^(https?://(localhost|127\.0\.0\.1)(:[0-9]+)?|https://(www\.|inho\.|inho-api\.)?orbesystems\.com\.br)$"
+)
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-        "http://localhost:8000",
-        "http://127.0.0.1:8000",
-        "http://localhost:3001",
-        "http://127.0.0.1:3001",
-        "https://orbesystems.com.br",
-        "https://www.orbesystems.com.br",
-        "https://inho.orbesystems.com.br",
-        "https://inho-api.orbesystems.com.br",
-    ],
-    allow_origin_regex=r"^(https?://(localhost|127\.0\.0\.1)(:[0-9]+)?|https://([a-z0-9-]+\.)*orbesystems\.com\.br|https://inho-frontend[a-z0-9-]*\.vercel\.app)$",
+    allow_origins=_EFFECTIVE_CORS_ORIGINS,
+    allow_origin_regex=_EFFECTIVE_CORS_REGEX,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -390,8 +415,8 @@ app.state.limiter = limiter
 
 async def custom_rate_limit_handler(request: Request, exc: RateLimitExceeded):
     response = _rate_limit_exceeded_handler(request, exc)
-    origin = request.headers.get("origin")
-    if origin:
+    origin = (request.headers.get("origin") or "").strip()
+    if origin and (origin in _EFFECTIVE_CORS_ORIGINS or _re.match(_EFFECTIVE_CORS_REGEX, origin)):
         response.headers["Access-Control-Allow-Origin"] = origin
         response.headers["Access-Control-Allow-Credentials"] = "true"
     return response
