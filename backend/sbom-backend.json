@@ -2,9 +2,9 @@
   "bomFormat": "CycloneDX",
   "specVersion": "1.4",
   "version": 1,
-  "serialNumber": "urn:uuid:38cd55bf-38b6-48c3-9c34-c9e5f33209e9",
+  "serialNumber": "urn:uuid:45324f58-c855-439d-a0a6-8e39e47e591b",
   "metadata": {
-    "timestamp": "2026-12-05T19:45:36.833402+00:00",
+    "timestamp": "2026-12-09T12:28:49.437977+00:00",
     "component": {
       "type": "application",
       "name": "orbe-systems-api",
@@ -1155,8 +1155,8 @@
     {
       "type": "library",
       "name": "psycopg",
-      "version": "3.3.9",
-      "purl": "pkg:pypi/psycopg@3.3.9",
+      "version": "3.3.10",
+      "purl": "pkg:pypi/psycopg@3.3.10",
       "licenses": [
         {
           "license": {
@@ -1173,15 +1173,15 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b4a4d71900b186eb097f6999d4c349748ddfaad1321b09caab656f218e9b81d6"
+          "content": "1cb04a56299402bad74655b35aebf1d203c03427464e87297f5f51df65c55f9f"
         }
       ]
     },
     {
       "type": "library",
       "name": "psycopg-binary",
-      "version": "3.3.9",
-      "purl": "pkg:pypi/psycopg-binary@3.3.9",
+      "version": "3.3.10",
+      "purl": "pkg:pypi/psycopg-binary@3.3.10",
       "licenses": [
         {
           "license": {
@@ -1198,7 +1198,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7a99930509852cb96e5580af3efb4d1be2b1b94c1339f9cb10f5b61731e83958"
+          "content": "847b3a9ac5c83371ae9a1a60d5d482467e32d567dafb5ca0262ecb6a5464eb05"
         }
       ]
     },
@@ -1995,8 +1995,8 @@
     {
       "type": "library",
       "name": "uvloop",
-      "version": "0.23.0",
-      "purl": "pkg:pypi/uvloop@0.23.0",
+      "version": "0.24.0",
+      "purl": "pkg:pypi/uvloop@0.24.0",
       "licenses": [
         {
           "license": {
@@ -2008,7 +2008,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "612d91ead8932eec39eea1ce6b73d39312199645900ad19791b459553345ec13"
+          "content": "51459880afdeb7b16fdc1076ec4ebc89c2785b95aeb6783f73b0a215dff29951"
         }
       ]
     },
