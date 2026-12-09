@@ -194,7 +194,12 @@ async def lifespan(app: FastAPI):
             "UPDATE inho.businesses SET plan_tier = 'INHO_COOPERATIVA_OURO', vertical_type = 'COOPERATIVISMO', max_operators = 25, ai_rag_enabled = TRUE, ai_rag_max_chunks = 999999, cbm_predictive_enabled = TRUE, cooperativa_module_enabled = TRUE, monthly_ai_quota = 5000, ai_tier_profile = 'HUB_ENTERPRISE' WHERE entitlements_customized = FALSE AND category = 'COOPERATIVA' AND plan_tier = 'INHO_ESSENCIAL'",
             "UPDATE inho.businesses SET plan_tier = 'INHO_PRO_IA', vertical_type = 'VAREJO_PDV', max_operators = 8, ai_rag_enabled = TRUE, ai_rag_max_chunks = 25, cbm_predictive_enabled = TRUE, pdv_terminal_enabled = TRUE, monthly_ai_quota = 2500, ai_tier_profile = 'HUB_PRO' WHERE entitlements_customized = FALSE AND (LOWER(name) LIKE '%mercado central%' OR category = 'MERCADOS_E_AFINS') AND plan_tier = 'INHO_ESSENCIAL'",
         ])
-    for stmt in startup_stmts:
+    active_boot_stmts = list(startup_stmts) if (getattr(settings, 'RUN_LEGACY_STARTUP_DDL', False) or settings.APP_ENV != 'production') else [
+        "CREATE TABLE IF NOT EXISTS inho.revoked_tokens (token_hash VARCHAR(64) PRIMARY KEY, expires_at TIMESTAMPTZ NOT NULL, revoked_at TIMESTAMPTZ NOT NULL DEFAULT NOW())",
+        "CREATE INDEX IF NOT EXISTS ix_revoked_tokens_expires_at ON inho.revoked_tokens (expires_at)",
+        "DELETE FROM inho.revoked_tokens WHERE expires_at < NOW()",
+    ] if not is_sqlite else []
+    for stmt in active_boot_stmts:
         try:
             async with engine.begin() as ddl_conn:
                 if not is_sqlite:
@@ -442,7 +447,7 @@ app.include_router(cooperados.router)   # /api/v1/crm/cooperados
 app.include_router(categories.router)  # /api/v1/categories
 app.include_router(notes.router)       # /api/v1/notes
 app.include_router(settings_router.router, prefix="/api/v1/settings", tags=["Settings"])
-app.include_router(open_finance.router, prefix="/api/v1/open-finance", tags=["Open Finance Brasil (BACEN)"])
+app.include_router(open_finance.router, prefix="/api/v1/open-finance", tags=["Open Finance (Sandbox / Beta)"])
 app.include_router(terminal.router)
 app.include_router(copilot.router)
 app.include_router(orbejobs.router)

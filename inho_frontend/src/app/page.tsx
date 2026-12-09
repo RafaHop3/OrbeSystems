@@ -128,7 +128,7 @@ export default function HomePage() {
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4 animate-slide-up">
             <GlassButton
               glowColor="green"
-              onClick={() => window.open('https://wa.me/5551981598760?text=Ol%C3%A1%21%20Gostaria%20de%20assinar%20e%20ativar%20o%20ORBE%20INHO%20para%20minha%20empresa.', '_blank')}
+              onClick={() => window.open('mailto:contato@orbesystems.com.br?subject=INHO%20Orbe%20Systems&body=Ol%C3%A1%21%20Gostaria%20de%20assinar%20e%20ativar%20o%20ORBE%20INHO%20para%20minha%20empresa.', '_blank')}
               className="w-full sm:w-auto min-w-[220px] justify-center bg-emerald-600 hover:bg-emerald-700 text-white border-none shadow-sm flex items-center gap-2"
             >
               <MessageSquare size={18} />
@@ -420,7 +420,7 @@ export default function HomePage() {
                 </a>
                 <div className="mt-2.5 text-center">
                   <a
-                    href="https://wa.me/5551981598760?text=Olá!%20Gostaria%20de%20tirar%20dúvidas%20sobre%20o%20INHO%20Essencial."
+                    href="mailto:contato@orbesystems.com.br?subject=INHO%20Orbe%20Systems&body=Olá!%20Gostaria%20de%20tirar%20dúvidas%20sobre%20o%20INHO%20Essencial."
                     target="_blank"
                     rel="noopener noreferrer"
                     className="text-[11px] text-slate-400 hover:text-cyan-400 font-medium transition-colors"
@@ -502,7 +502,7 @@ export default function HomePage() {
                 </a>
                 <div className="mt-2.5 text-center">
                   <a
-                    href="https://wa.me/5551981598760?text=Olá!%20Gostaria%20de%20tirar%20dúvidas%20sobre%20o%20INHO%20Pro."
+                    href="mailto:contato@orbesystems.com.br?subject=INHO%20Orbe%20Systems&body=Olá!%20Gostaria%20de%20tirar%20dúvidas%20sobre%20o%20INHO%20Pro."
                     target="_blank"
                     rel="noopener noreferrer"
                     className="text-[11px] text-purple-300 hover:text-white font-medium transition-colors"
@@ -580,7 +580,7 @@ export default function HomePage() {
                 </a>
                 <div className="mt-2.5 text-center">
                   <a
-                    href="https://wa.me/5551981598760?text=Olá!%20Gostaria%20de%20tirar%20dúvidas%20sobre%20o%20INHO%20Enterprise."
+                    href="mailto:contato@orbesystems.com.br?subject=INHO%20Orbe%20Systems&body=Olá!%20Gostaria%20de%20tirar%20dúvidas%20sobre%20o%20INHO%20Enterprise."
                     target="_blank"
                     rel="noopener noreferrer"
                     className="text-[11px] text-amber-300 hover:text-white font-medium transition-colors"
@@ -615,7 +615,7 @@ export default function HomePage() {
           </p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
             <a
-              href="https://wa.me/5551981598760?text=Ol%C3%A1%21%20Gostaria%20de%20assinar%20e%20ativar%20o%20ORBE%20INHO%20para%20minha%20empresa."
+              href="mailto:contato@orbesystems.com.br?subject=INHO%20Orbe%20Systems&body=Ol%C3%A1%21%20Gostaria%20de%20assinar%20e%20ativar%20o%20ORBE%20INHO%20para%20minha%20empresa."
               target="_blank"
               rel="noopener noreferrer"
               className="px-8 py-4 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-base rounded-2xl shadow-sm hover:shadow transition-all inline-flex items-center gap-2"

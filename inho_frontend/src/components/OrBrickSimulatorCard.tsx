@@ -183,7 +183,7 @@ export default function OrBrickSimulatorCard({
             className="rounded border-slate-300 text-red-600 focus:ring-red-500"
           />
           <span className="flex items-center gap-1 font-semibold">
-            <Cpu size={14} className="text-slate-500" /> Simular Falha de Quota no Motor Central (Testar Fallback Qwen-72B)
+            <Cpu size={14} className="text-slate-500" /> Simular Operação Offline no Motor Central (Testar Fallback Heurístico Local)
           </span>
         </label>
 

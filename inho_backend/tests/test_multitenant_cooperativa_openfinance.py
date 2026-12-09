@@ -176,7 +176,7 @@ async def test_two_admins_cooperativa_operator_cooperado_isolation_and_open_fina
                 "name": "João Produtor Cooperado Sul",
                 "document": "111.222.333-44",
                 "email": "joao.sul@coopsul.com.br",
-                "phone": "5551981598760",
+                "phone": "5511988887777",
                 "status": "PROPOSTA_CADASTRADA",
             },
         )

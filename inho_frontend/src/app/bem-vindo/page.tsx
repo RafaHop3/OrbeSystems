@@ -243,7 +243,7 @@ function BemVindoContent() {
               <span>Ambiente blindado e provisionado instantaneamente</span>
             </div>
             <a
-              href="https://wa.me/5551981598760?text=Ol%C3%A1%21%20Acabei%20de%20assinar%20o%20INHO%20e%20gostaria%20de%20suporte."
+              href="mailto:contato@orbesystems.com.br?subject=INHO%20Orbe%20Systems&body=Ol%C3%A1%21%20Acabei%20de%20assinar%20o%20INHO%20e%20gostaria%20de%20suporte."
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1 font-bold text-emerald-700 hover:underline"

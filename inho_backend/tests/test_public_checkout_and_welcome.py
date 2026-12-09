@@ -14,7 +14,7 @@ async def test_01_public_checkout_creation():
             "billing_cycle": "MONTHLY",
             "business_name": "Supermercado Modelo Teste",
             "email": "contato@mercadomodelo.com.br",
-            "phone": "51981598760",
+            "phone": "11988887777",
         }
         res = await client.post("/api/v1/billing/public-checkout", json=payload)
         assert res.status_code == 200, res.text
@@ -50,7 +50,7 @@ async def test_03_welcome_setup_subscriber_and_anti_takeover():
             "password": "SenhaSegura123!",
             "email": test_email,
             "business_name": "Supermercado Modelo Teste",
-            "phone": "51981598760",
+            "phone": "11988887777",
         }
         res = await client.post("/api/v1/auth/welcome-setup", json=payload)
         assert res.status_code == 200, res.text

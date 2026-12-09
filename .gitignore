@@ -54,3 +54,17 @@ whatsapp_bot/auth_info_baileys/
 
 stripe_provisioned_plans.json
 inho_backend/storage/cold_storage/
+
+# ── Operational Dumps, Test Outputs & Local Artifacts (Manual 51 P2) ──
+*_out.txt
+*_logs.txt
+*_vars.yaml
+aws_instances.json
+gcloud_auth.txt
+auth_token.txt
+auth_url.txt
+pytest_*.txt
+tb*.txt
+report.xml
+mfa_test_state.json
+*.bundle

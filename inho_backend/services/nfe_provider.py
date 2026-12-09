@@ -1,37 +1,30 @@
 """
-INHO – NF-e Provider (Mock v1)
+INHO – NF-e / NFS-e Provider (Modo Simulado / Beta v1)
 
-Interface abstrata para emissão de NF-e.
-Na v1, todos os retornos são simulados localmente.
-Na v2, substituir `issue_nfe_mock` por integração real (ex.: Focus NFe, Enotas, NFe.io).
+Interface abstrata para pré-visualização e simulação interna de faturamento.
+ATENÇÃO: Não emite documento fiscal real junto à SEFAZ ou Prefeitura Municipal.
+Para emissão fiscal com validade jurídica, integrar provedor homologado (Focus NFe / eNotas / NFe.io).
 """
-import uuid
 import hashlib
 from datetime import datetime, timezone
 
 
 def issue_nfe_mock(order) -> dict:
     """
-    Simula a emissão de uma NF-e para um SalesOrder.
-
-    Retorna um dicionário com:
-    - invoice_number: número sequencial fictício
-    - nfe_key: chave de acesso de 44 dígitos (simulada)
-    - status: "AUTHORIZED" (SEFAZ mock)
-    - issued_at: timestamp de emissão
+    Gera registro interno de faturamento em MODO SIMULADO / BETA para um SalesOrder,
+    identificando explicitamente a ausência de autorização SEFAZ real.
     """
-    # Gera chave simulada de 44 dígitos (SHA-256 truncado)
     seed = f"{order.id}{order.amount}{datetime.now(timezone.utc).isoformat()}"
     digest = hashlib.sha256(seed.encode()).hexdigest()
-    nfe_key = digest[:44].upper()
-
-    # Número de invoice sequencial fictício baseado em parte do UUID
-    invoice_number = f"NF-{str(order.id)[:8].upper()}"
+    nfe_key = f"SIMULADO-BETA-SEM-VALOR-FISCAL-{digest[:13].upper()}"
+    invoice_number = f"SIM-NF-{str(order.id)[:8].upper()}"
 
     return {
         "invoice_number": invoice_number,
         "nfe_key": nfe_key,
-        "status": "AUTHORIZED",
+        "status": "SIMULATED_BETA",
         "issued_at": datetime.now(timezone.utc).isoformat(),
-        "mock": True,  # flag para indicar que é simulação
+        "mock": True,
+        "simulated_beta": True,
+        "notice": "Documento em modo Simulado / Beta (sem validade fiscal SEFAZ/Prefeitura).",
     }

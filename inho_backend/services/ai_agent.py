@@ -5,7 +5,7 @@ Implementa:
 2. Detector e Bloqueador Anti-Prompt Injection
 3. Sanitização de PII (LGPD Minimization / Pseudonimização por UUID)
 4. Motor RAG Preditivo com Isolamento Lateral Estrito por Contratante (business_id)
-5. Integração Nativa com a IA Orbe Systems (orbe_backend:8000/api/chat -> Gemini / Qwen-72B / RAG Synthesizer)
+5. Integração Nativa com a IA Orbe Systems (orbe_backend:8000/api/chat -> Gemini REST / Fallback Heurístico Local)
 6. Triagem Conversacional na Régua de Cobrança (D-3, D0, D+3) e Comprovantes PIX
 7. Kill-Switch por Tenant (business_id), Rate Limiting por Telefone/Tenant e Validação HMAC
 8. Fallback Gracioso Assíncrono (Chaos Resilience — Zero Erro 500)
@@ -725,7 +725,7 @@ async def classify_and_respond_orbrick(
     2. Sanitiza PII (CPF/CNPJ/Cartões) antes de qualquer inferência.
     3. Recupera os trechos relevantes do Regulamento/FAQ do próprio Contratante (RAG Isolado por business_id).
     4. Identifica a intenção (COMPROVANTE_PIX, SEGUNDA_VIA_PIX, NEGOCIACAO_PRAZO, ATENDIMENTO_HUMANO, REGULAMENTO_RAG, DUVIDA_FATURA).
-    5. Consulta a IA Orbe Systems (`http://orbe_backend:8000/api/chat` -> Gemini / Qwen-72B / RAG Synthesizer)
+    5. Consulta a IA Orbe Systems (`http://orbe_backend:8000/api/chat` -> Gemini REST / Fallback Heurístico Local)
        com fallback determinístico resiliente (Zero Erro 500).
     """
     open_invoices = open_invoices or []

@@ -8,7 +8,7 @@ def format_whatsapp_phone(raw_phone: str) -> str:
     2. Adiciona DDI '55' caso o número chegue sem ele.
     3. Trata a "Zebra" crônica do Meta no Brasil (DDI 55, mas ignorando o Nono Dígito para certos DDDs).
        - O Baileys costuma rejeitar mensagens enviadas para contas antigas que possuem 13 dígitos 
-         (ex: 5551981598760 é ignorado). Nós truncamos para o formato 8 dígitos oficial da Meta: 555181598760
+         (ex: 5511900000000 é ignorado). Nós truncamos para o formato 8 dígitos compatível: 551100000000
     """
     if not raw_phone:
         return ""
@@ -51,8 +51,8 @@ async def async_dispatch_whatsapp_receipt(phone: str, customer_name: str, amount
     
     variations = list(set([clean_phone, fallback_phone]))
     
-    # URL do Microserviço Baileys da Orbe Node.js (Porta 3001)
-    baileys_url = "http://localhost:3001/send"
+    import os
+    baileys_url = os.environ.get("BAILEYS_INTERNAL_URL", "http://127.0.0.1:3001/send")
     
     msg_text = f"Olá {customer_name}! Confirmamos o recebimento automático de R${amount:.2f} registrado por {business_name}."
 
@@ -79,5 +79,5 @@ async def async_dispatch_email_receipt(email: str, customer_name: str, amount: f
     """
     if not email:
         return
-    logger.info(f"📧 Enviando e-mail de Recibo fictício para {email} (R${amount})")
+    logger.info(f"[SIMULADO/BETA] Placeholder de recibo por e-mail registrado para {email} (R${amount:.2f}) — integrar provedor SMTP/Resend para envio externo.")
 

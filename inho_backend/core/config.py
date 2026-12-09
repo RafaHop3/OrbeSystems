@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     ENFORCE_ADMIN_MFA: bool = False
     INHO_SYSTEM_SECRET: str = ""
     WHATSAPP_WEBHOOK_SECRET: str = ""
+    ORBE_DEFAULT_WHATSAPP: str = ""
+    RUN_LEGACY_STARTUP_DDL: bool = False
 
     # ── Database (PostgreSQL) ────────────────────────────────────
     DATABASE_URL: str = "postgresql+asyncpg://inho_user:REDACTED_PASSWORD@localhost:5432/inho_db"
@@ -107,7 +109,7 @@ PLAN_CATALOG = {
         "cbm_predictive_enabled": False,
         "cooperativa_module_enabled": False,
         "monthly_ai_quota": 500,
-        "description": "Licenciamento 100% SaaS: Até 3 operadores, Core ERP (PDV Balcão, Boletos/PIX), NFS-e (conforme disponibilidade municipal), DRE, integração software Stripe Terminal (hardware não incluso) e Régua WhatsApp D-3/D0/D+3.",
+        "description": "Licenciamento 100% SaaS: Até 3 operadores, Core ERP (PDV Balcão, DRE), Boletos/PIX e NFS-e (modo simulado/beta — integração bancária/municipal sob demanda), integração software Stripe Terminal (hardware não incluso) e Régua WhatsApp D-3/D0/D+3 (beta).",
     },
     "INHO_PRO_IA": {
         "tier": "INHO_PRO_IA",
@@ -120,7 +122,7 @@ PLAN_CATALOG = {
         "cbm_predictive_enabled": True,
         "cooperativa_module_enabled": False,
         "monthly_ai_quota": 2500,
-        "description": "Licenciamento 100% SaaS: Até 8 ops (RBAC), PDV Avançado c/ compatibilidade Stripe Terminal (software), Orbe Assistant AI (Alt+A), Alçada Dual-Control, OrBrick-IA + RAG (25 docs), 2.500 inferências IA/mês e CBM Preditivo.",
+        "description": "Licenciamento 100% SaaS: Até 8 ops (RBAC), PDV Avançado c/ compatibilidade Stripe Terminal (software), Orbe Assistant AI (Alt+A), Alçada Dual-Control, OrBrick-IA + Base de Conhecimento (25 docs), 2.500 inferências IA/mês e Análise CBM RFM (beta).",
     },
     "INHO_COOPERATIVA_OURO": {
         "tier": "INHO_COOPERATIVA_OURO",
@@ -137,7 +139,7 @@ PLAN_CATALOG = {
         "pdv_terminal_enabled": True,
         "ai_tier_profile": "HUB_ENTERPRISE",
         "monthly_ai_quota": 5000,
-        "description": "Licenciamento 100% SaaS: 10 a 25 operadores, Governança Multi-Empresas, Quadro Societário, Dual-Control, Retenções Fiscais, Hub Open Finance via conectores parceiros, RAG Corporativo Ilimitado e 5.000 inferências IA/mês.",
+        "description": "Licenciamento 100% SaaS: 10 a 25 operadores, Governança Multi-Empresas, Quadro Societário, Dual-Control, Retenções Fiscais, Hub Open Finance (modo simulado/beta — integração via conectores parceiros sob demanda), Base de Conhecimento Corporativa e 5.000 inferências IA/mês.",
     },
     "INHO_PILOTO_CUSTOM": {
         "tier": "INHO_PILOTO_CUSTOM",

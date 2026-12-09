@@ -1,5 +1,5 @@
 """
-INHO – Router: Open Finance Brasil (BACEN Fase 2 & Fase 3 ITP) para Cooperativas e Cooperados
+INHO – Router: Hub de Conectores Open Finance (Modo Simulado / Sandbox Beta via Agregadores Parceiros)
 Isolamento Multi-Tenant estrito por `business_id`, criptografia MultiFernet AES-256,
 conciliação automática de integralização de cotas e iniciação de repasses PIX (SPI EndToEndId).
 """
@@ -46,7 +46,7 @@ router = APIRouter()
 
 _Q_TWO = Decimal("0.01")
 
-# Catálogo base homologado BACEN Open Finance (priorizando Sistemas Cooperativos + Bancos Comerciais)
+# Catálogo de referência de instituições financeiras para simulação/sandbox de conectores parceiros (Pluggy/Belvo)
 _CURATED_OPEN_FINANCE_BANKS = [
     {"code": "756", "ispb": "02038232", "name": "SICOOB - Banco Cooperativo Sicoob S.A.", "short_name": "SICOOB", "is_cooperative": True, "open_finance_phases": ["FASE_2_DADOS", "FASE_3_ITP_PIX"]},
     {"code": "748", "ispb": "01181521", "name": "SICREDI - Banco Cooperativo Sicredi S.A.", "short_name": "SICREDI", "is_cooperative": True, "open_finance_phases": ["FASE_2_DADOS", "FASE_3_ITP_PIX"]},
@@ -644,7 +644,8 @@ async def initiate_open_finance_pix_payout(
     if payable:
         payable.status = PayableStatus.PAID
 
-    ph = (coop.phone or os.getenv("ORBE_DEFAULT_WHATSAPP", "5551981598760")).replace("+", "").replace("-", "").replace(" ", "")
+    from core.config import settings as _cfg
+    ph = (coop.phone or os.getenv("ORBE_DEFAULT_WHATSAPP", _cfg.ORBE_DEFAULT_WHATSAPP or "")).replace("+", "").replace("-", "").replace(" ", "")
     db.add(
         OmnichannelLog(
             business_id=b_id,

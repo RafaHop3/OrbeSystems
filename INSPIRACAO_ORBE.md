@@ -1,4 +1,6 @@
-# 🌌 ORBE SYSTEMS — BRIEFING FUNDACIONAL (V2.0)
+# 🌌 ORBE SYSTEMS — BRIEFING FUNDACIONAL & VISÃO DE FUTURO (CONCEITUAL / ROADMAP P&D)
+
+> **Nota de Transparência:** Este documento apresenta o manifesto conceitual e o roadmap de pesquisa futura da Orbe Systems (`NEXUS-7`, `AURA`, `CHRONOS` e `NÚCLEO ZERO`). Para a documentação técnica e matriz funcional real em produção do **INHO ERP**, consulte o [`README.md`](./README.md).
 
 > *"Um sonho que se sonha sozinho é só um sonho, mas um sonho que se sonha junto se torna realidade."*
 

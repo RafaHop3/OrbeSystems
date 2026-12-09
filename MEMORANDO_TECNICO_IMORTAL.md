@@ -2,7 +2,7 @@
 ## IntegraÃ§Ã£o do MÃ³dulo IMORTAL Premium (RAG, Z3 Solver, Sandbox Fuzzing e Compilador AVR)
 **Data:** 3 de Junho de 2026  
 **Autores:** Rafael Hop3 & Antigravity AI  
-**Status:** PRONTAS PARA PRODUÃ‡ÃƒO / INTEGRADO  
+**Status:** PROTÓTIPO EXPERIMENTAL / BETA DE P&D (AMBIENTE SIMULADO)  
 
 ---
 
@@ -61,7 +61,7 @@ O ecossistema deixou de ser apenas um MVP local e evoluiu para uma suÃ­te **Sa
 | :--- | :--- | :--- | :--- |
 | **Custo Fixo de Hospedagem de IA** | $29 a $150 USD/mÃªs (servidores persistentes) | **R$ 0,00 / mÃªs** (plano gratuito Gemini REST + Vercel) | Alta rentabilidade e viabilidade como SaaS de baixo custo operacional. |
 | **Tamanho do Bundle de GrÃ¡ficos (JS)** | ~180 KB (Chart.js / D3 / Recharts) | **0 KB** (SVG Nativo inline) | Carregamento instantÃ¢neo, otimizaÃ§Ã£o de SEO e nota mÃ¡xima de Core Web Vitals. |
-| **Erros FÃ­sicos em Hardware Gravados** | Estatisticamente comuns (pino invÃ¡lido, estouro de buffer) | **0% de falhas crÃ­ticas de hardware** (verificaÃ§Ã£o Z3 + Fuzzing) | Garante imunidade a bugs de memÃ³ria/hardware antes da gravaÃ§Ã£o fÃ­sica. |
+| **Verificação Pré-Gravação em Simulador** | Sem validação formal prévia | **Mitigação formal em sandbox (Z3 + 150 ciclos de Fuzzing)** | Reduz falhas lógicas detectáveis em simulação antes de testes em bancada física (não substitui homologação elétrica de hardware). |
 | **LatÃªncia do Event Loop (FastAPI)** | Degradava sob mÃºltiplos acessos concorrentes ao Z3 | **EstÃ¡vel e sem bloqueios** (Delegado via `asyncio.to_thread`) | Alta resiliÃªncia da API Gateway sob estresse de requisiÃ§Ãµes paralelas. |
 
 ---
@@ -76,5 +76,5 @@ O script pode ser copiado e executado diretamente no SQL Editor do Supabase:
 3. Insere e atualiza via `ON CONFLICT` o metadado do IMORTAL para exibiÃ§Ã£o automÃ¡tica no portal como Premium-Only.
 
 ---
-*Memorando TÃ©cnico homologado e pronto para deploy de escala global.*
+*Nota de Escopo: Memorando técnico de P&D do módulo experimental IMORTAL (protótipo em validação beta, separado do núcleo SaaS INHO ERP).*
 

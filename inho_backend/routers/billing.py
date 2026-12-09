@@ -138,7 +138,7 @@ async def _generate_authenticated_pix_code(
     from models.models import BankIntegration
     from core.security import decrypt_secret
 
-    provider_name = "INHO_OPENBANKING"
+    provider_name = "SIMULADO_BETA_PIX"
     auth_crc = "A1B2"
     try:
         res = await db.execute(
@@ -752,14 +752,15 @@ async def generate_pdf_receipt(
     if invoice.status != BillingStatus.PAID:
         raise HTTPException(status_code=400, detail="Recibo só pode ser gerado para faturas pagas.")
 
-    # MOCK PDF Generation response (Should integrate with ReportLab/FPDF in production)
     receipt_data = {
-        "title": f"RECIBO DE PAGAMENTO - {business.name}",
+        "title": f"RECIBO DE PAGAMENTO (SIMULADO / BETA) - {business.name}",
         "customer": invoice.customer_name,
         "amount": f"R$ {invoice.amount:,.2f}",
         "paid_at": invoice.updated_at.strftime("%d/%m/%Y %H:%M"),
         "transaction_id": str(invoice.id),
-        "download_url": f"https://api.inho.com/v1/billing/{invoice.id}/download_file"
+        "simulated_beta": True,
+        "notice": "Recibo interno em modo Simulado / Beta (sem liquidação bancária registrada).",
+        "download_url": f"https://inho-api.orbesystems.com.br/api/v1/billing/{invoice.id}/receipt"
     }
 
     return receipt_data
@@ -1152,7 +1153,7 @@ async def _process_banking_webhook_core(
         # 7. Dispatch OrBrick WhatsApp Receipt & Record OmnichannelLog + AuditLog
         biz_obj = (await db.execute(select(Business).where(Business.id == inv.business_id))).scalars().first()
         b_name = biz_obj.name if biz_obj else "Orbe Cooperativa"
-        ph = ((cooperado.phone if cooperado else None) or inv.customer_phone or os.getenv("ORBE_DEFAULT_WHATSAPP", "5551981598760")).replace("+", "").replace("-", "").replace(" ", "")
+        ph = ((cooperado.phone if cooperado else None) or inv.customer_phone or os.getenv("ORBE_DEFAULT_WHATSAPP", "")).replace("+", "").replace("-", "").replace(" ", "")
         amt_fmt = f"R$ {float(inv.amount):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
         receipt_msg = (
             f"✅ *COMPROVANTE DE LIQUIDAÇÃO ({provider_norm}) - {b_name}*\n"
@@ -1417,7 +1418,7 @@ async def get_checkout_session_info(
         session_id=session_id,
         email="assinante@orbesystems.com.br",
         business_name="Nova Empresa Homologada",
-        phone="51981598760",
+        phone=os.getenv("ORBE_DEFAULT_WHATSAPP", ""),
         plan_tier="INHO_PRO_IA",
         billing_cycle="MONTHLY",
         amount_total=59000,
