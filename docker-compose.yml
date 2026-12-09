@@ -5,7 +5,7 @@ services:
     restart: always
     environment:
       POSTGRES_USER: orbe_admin
-      POSTGRES_PASSWORD: REDACTED_DB_PASSWORD
+      POSTGRES_PASSWORD: ${ORBE_POSTGRES_PASSWORD:?defina ORBE_POSTGRES_PASSWORD no .env}
       POSTGRES_DB: orbesystems
     volumes:
       - postgres_data:/var/lib/postgresql/data
