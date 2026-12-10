@@ -2,9 +2,9 @@
   "bomFormat": "CycloneDX",
   "specVersion": "1.4",
   "version": 1,
-  "serialNumber": "urn:uuid:45324f58-c855-439d-a0a6-8e39e47e591b",
+  "serialNumber": "urn:uuid:777abc8f-bd9c-475f-88c0-1da85da847f4",
   "metadata": {
-    "timestamp": "2026-12-09T12:28:49.437977+00:00",
+    "timestamp": "2026-12-10T10:31:01.618772+00:00",
     "component": {
       "type": "application",
       "name": "orbe-systems-api",
@@ -180,8 +180,8 @@
     {
       "type": "library",
       "name": "async-lru",
-      "version": "2.4.0",
-      "purl": "pkg:pypi/async-lru@2.4.0",
+      "version": "2.5.0",
+      "purl": "pkg:pypi/async-lru@2.5.0",
       "licenses": [
         {
           "license": {
@@ -198,7 +198,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5285609474f9bf1813cc8e17be994751e16aff053c84b4f07dd71b7e3855420f"
+          "content": "d43b522a764d116b74ad5aba0ef17024483623426220e8b7dd475fdf6f4f9e8b"
         }
       ]
     },
