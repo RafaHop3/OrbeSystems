@@ -316,7 +316,9 @@ async def test_p1_8_persistent_logout_revocation_and_cookie_path_isolation(db_se
 
 
 @pytest.mark.asyncio
-async def test_p1_9_enforce_admin_mfa_leaves_operators_free(db_session: AsyncSession, monkeypatch):
+async def test_p1_9_hybrid_mfa_super_admin_mandatory_and_clients_optional(db_session: AsyncSession, monkeypatch):
+    import pyotp
+
     monkeypatch.setenv("ENFORCE_MANDATORY_MFA", "false")
     monkeypatch.setenv("ENFORCE_ADMIN_MFA", "true")
 
@@ -329,35 +331,145 @@ async def test_p1_9_enforce_admin_mfa_leaves_operators_free(db_session: AsyncSes
         is_email_verified=True,
         is_mfa_enabled=False,
     )
-    adm_user = User(
+    viewer_user = User(
         id=str(uuid.uuid4()),
-        email="adm_mfa@orbesystems.com.br",
+        email="viewer_livre@orbesystems.com.br",
+        password_hash=hash_password("SenhaView123!"),
+        role="VIEWER",
+        subscription_status="active",
+        is_email_verified=True,
+        is_mfa_enabled=False,
+    )
+    tenant_adm_user = User(
+        id=str(uuid.uuid4()),
+        email="adm_tenant@orbesystems.com.br",
         password_hash=hash_password("SenhaAdm123!"),
         role="ADMIN",
         subscription_status="active",
         is_email_verified=True,
         is_mfa_enabled=False,
     )
-    db_session.add_all([op_user, adm_user])
+    super_adm_user = User(
+        id=str(uuid.uuid4()),
+        email="root_super@orbesystems.com.br",
+        password_hash=hash_password("SenhaRoot123!"),
+        role="SUPER_ADMIN",
+        subscription_status="active",
+        is_email_verified=True,
+        is_mfa_enabled=False,
+    )
+    db_session.add_all([op_user, viewer_user, tenant_adm_user, super_adm_user])
     await db_session.commit()
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        # Operador entra direto sem fricção de TOTP
-        r_op = await client.post(
-            "/api/v1/auth/login",
-            json={"email": "op_livre@orbesystems.com.br", "password": "SenhaOp123!"},
-        )
-        assert r_op.status_code == 200
-        assert r_op.json().get("access_token")
+        # 1. Clientes do tenant (admin, operator, viewer) entram direto sem fricção de TOTP quando opcional desativado
+        for em, pw in [
+            ("op_livre@orbesystems.com.br", "SenhaOp123!"),
+            ("viewer_livre@orbesystems.com.br", "SenhaView123!"),
+            ("adm_tenant@orbesystems.com.br", "SenhaAdm123!"),
+        ]:
+            r_cli = await client.post("/api/v1/auth/login", json={"email": em, "password": pw})
+            assert r_cli.status_code == 200, f"Falha para {em}: {r_cli.text}"
+            assert r_cli.json().get("access_token")
 
-        # Admin sem 2FA recebe 403 MFA_ENROLLMENT_REQUIRED
-        r_adm = await client.post(
+        # 2. SUPER_ADMIN da plataforma sem 2FA recebe 403 MFA_ENROLLMENT_REQUIRED com QR Code
+        r_root = await client.post(
             "/api/v1/auth/login",
-            json={"email": "adm_mfa@orbesystems.com.br", "password": "SenhaAdm123!"},
+            json={"email": "root_super@orbesystems.com.br", "password": "SenhaRoot123!"},
         )
-        assert r_adm.status_code == 403
-        assert r_adm.json()["detail"]["code"] == "MFA_ENROLLMENT_REQUIRED"
+        assert r_root.status_code == 403
+        root_det = r_root.json()["detail"]
+        assert root_det["code"] == "MFA_ENROLLMENT_REQUIRED"
+        root_code = pyotp.TOTP(root_det["secret"]).now()
+        r_root_confirm = await client.post(
+            "/api/v1/auth/mfa/enroll-confirm",
+            json={"mfa_enrollment_token": root_det["mfa_enrollment_token"], "code": root_code},
+        )
+        assert r_root_confirm.status_code == 200
+        assert r_root_confirm.json()["requires_password_change"] is False
+        root_tok = r_root_confirm.json()["access_token"]
+
+        # SUPER_ADMIN NÃO pode desativar o 2FA obrigatório (403 Forbidden)
+        r_root_disable = await client.post(
+            "/api/v1/auth/mfa/disable",
+            headers={"Authorization": f"Bearer {root_tok}"},
+            json={"password": "SenhaRoot123!"},
+        )
+        assert r_root_disable.status_code == 403
+
+        # 3. Ciclo completo 100% opcional no painel do cliente (inclusive VIEWER e ADMIN de tenant)
+        r_adm_login = await client.post(
+            "/api/v1/auth/login",
+            json={"email": "adm_tenant@orbesystems.com.br", "password": "SenhaAdm123!"},
+        )
+        adm_tok = r_adm_login.json()["access_token"]
+
+        r_st0 = await client.get("/api/v1/auth/mfa/status", headers={"Authorization": f"Bearer {adm_tok}"})
+        assert r_st0.status_code == 200
+        assert r_st0.json()["is_mfa_enabled"] is False
+        assert r_st0.json()["is_mandatory"] is False
+
+        # Gera QR Code em Configurações de Segurança (ainda não ativa antes do verify!)
+        r_setup = await client.post("/api/v1/auth/mfa/setup", headers={"Authorization": f"Bearer {adm_tok}"})
+        assert r_setup.status_code == 200
+        setup_data = r_setup.json()
+        assert setup_data["provisioning_uri"].startswith("otpauth://totp/")
+        assert len(setup_data["backup_codes"]) == 8
+
+        # Se cancelar antes de verificar o código, o login segue normal sem 2FA (zero lockout)
+        r_still_free = await client.post(
+            "/api/v1/auth/login",
+            json={"email": "adm_tenant@orbesystems.com.br", "password": "SenhaAdm123!"},
+        )
+        assert r_still_free.status_code == 200
+
+        # Confirma código de 6 dígitos -> ativa 2FA voluntário e invalida cache
+        opt_code = pyotp.TOTP(setup_data["secret"]).now()
+        r_verify = await client.post(
+            "/api/v1/auth/mfa/verify",
+            headers={"Authorization": f"Bearer {adm_tok}"},
+            json={"code": opt_code},
+        )
+        assert r_verify.status_code == 200
+        assert r_verify.json()["is_mfa_enabled"] is True
+
+        # Agora o login cobra o 2FA (403 MFA_REQUIRED sem código, 200 OK com TOTP)
+        r_mfa_req = await client.post(
+            "/api/v1/auth/login",
+            json={"email": "adm_tenant@orbesystems.com.br", "password": "SenhaAdm123!"},
+        )
+        assert r_mfa_req.status_code == 403
+        assert r_mfa_req.json()["detail"] == "MFA_REQUIRED"
+
+        r_mfa_ok = await client.post(
+            "/api/v1/auth/login",
+            json={"email": "adm_tenant@orbesystems.com.br", "password": "SenhaAdm123!", "mfa_code": opt_code},
+        )
+        assert r_mfa_ok.status_code == 200
+
+        # Desativar exige senha atual ou código válido (senha errada -> 401)
+        r_dis_bad = await client.post(
+            "/api/v1/auth/mfa/disable",
+            headers={"Authorization": f"Bearer {adm_tok}"},
+            json={"password": "SenhaErrada999"},
+        )
+        assert r_dis_bad.status_code == 401
+
+        r_dis_ok = await client.post(
+            "/api/v1/auth/mfa/disable",
+            headers={"Authorization": f"Bearer {adm_tok}"},
+            json={"password": "SenhaAdm123!"},
+        )
+        assert r_dis_ok.status_code == 200
+        assert r_dis_ok.json()["is_mfa_enabled"] is False
+
+        # Volta a logar sem 2FA imediatamente
+        r_free_again = await client.post(
+            "/api/v1/auth/login",
+            json={"email": "adm_tenant@orbesystems.com.br", "password": "SenhaAdm123!"},
+        )
+        assert r_free_again.status_code == 200
 
 
 @pytest.mark.asyncio

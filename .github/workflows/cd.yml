@@ -2,7 +2,7 @@ name: Orbe Systems & INHO — Continuous Deployment (CD)
 
 on:
   push:
-    branches: [ main, master, feat-inho-provisioning ]
+    branches: [ main, master ]
 
 jobs:
   # ==========================================

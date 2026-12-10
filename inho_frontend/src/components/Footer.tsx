@@ -54,13 +54,16 @@ export default function Footer() {
 
           {/* Legal */}
           <div className="flex flex-col gap-3">
-            <h3 className="text-inho-text font-semibold text-sm uppercase tracking-wider">Legal</h3>
-            {['Privacidade', 'Termos de Uso', 'Cookies', 'Conformidade'].map(item => (
-              <Link key={item} href="#"
-                className="text-inho-muted hover:text-inho-gold text-sm transition-colors">
-                {item}
-              </Link>
-            ))}
+            <h3 className="text-inho-text font-semibold text-sm uppercase tracking-wider">Legal &amp; LGPD</h3>
+            <Link href="/privacidade" className="text-inho-muted hover:text-inho-gold text-sm transition-colors">
+              Política de Privacidade
+            </Link>
+            <Link href="/termos" className="text-inho-muted hover:text-inho-gold text-sm transition-colors">
+              Termos de Uso
+            </Link>
+            <Link href="/dpo" className="text-inho-muted hover:text-inho-gold text-sm transition-colors">
+              Canal DPO (LGPD Art. 41)
+            </Link>
           </div>
         </div>
 

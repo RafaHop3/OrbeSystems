@@ -383,6 +383,7 @@ export default function Sidebar({ mobileOpen = false, setMobileOpen = () => {} }
             <div className="pl-3 space-y-1 border-l-2 border-[#E2E8F0] ml-3 mt-1">
               {[
                 { label: 'PESQUISA DE CLIMA (PCO)', href: '/dashboard/pco', icon: Users },
+                { label: 'SEGURANÇA & 2FA', href: '/dashboard/settings?tab=security', icon: ShieldCheck },
                 ...(isAdmin
                   ? [
 
@@ -447,6 +448,14 @@ export default function Sidebar({ mobileOpen = false, setMobileOpen = () => {} }
               Sair
             </button>
           </div>
+          <Link
+            href="/dashboard/settings?tab=security"
+            onClick={() => setMobileOpen(false)}
+            className="w-full flex items-center justify-center gap-1.5 bg-white border border-[#E2E8F0] hover:border-emerald-400 hover:bg-emerald-50 hover:text-emerald-800 text-[#475569] py-1.5 rounded-xl transition-all font-bold text-[10px] uppercase tracking-wider shadow-sm"
+          >
+            <ShieldCheck size={12} className="text-emerald-700" />
+            Configurações de 2FA (Opcional)
+          </Link>
         </div>
       )}
     </div>

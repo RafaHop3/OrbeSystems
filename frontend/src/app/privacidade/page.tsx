@@ -39,8 +39,8 @@ export default function PrivacidadePage() {
         </section>
 
         <section className="space-y-2">
-          <h2 className="text-xl font-semibold text-white">5. Seus direitos (Art. 18)</h2>
-          <p>Confirmação de tratamento, acesso, correção, anonimização, portabilidade, eliminação, informação sobre compartilhamento e revogação do consentimento, a qualquer momento, pelo canal acima.</p>
+          <h2 className="text-xl font-semibold text-white">5. Seus direitos (Art. 18) e Encarregado de Dados (DPO — Art. 41)</h2>
+          <p>Confirmação de tratamento, acesso, correção, anonimização, portabilidade, eliminação, informação sobre compartilhamento e revogação do consentimento, a qualquer momento, através do <Link className="text-neon-cyan hover:underline" href="/dpo">Canal Oficial do DPO (dpo@orbesystems.com.br)</Link>. Nenhum dado pessoal identificável (PII) é encaminhado sem anonimização determinística a provedores públicos gratuitos de IA.</p>
         </section>
       </article>
     </main>

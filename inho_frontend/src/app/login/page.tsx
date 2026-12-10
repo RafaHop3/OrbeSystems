@@ -57,7 +57,7 @@ function LoginContent() {
       try {
         await authApi.changePassword(form.password, newPassword.trim());
         const u = pendingRedirectUser;
-        if (u && (u.role === 'admin' || u.role === 'super_admin')) {
+        if (u && u.role === 'super_admin') {
           router.push('/admin');
         } else {
           router.push('/dashboard');
@@ -87,7 +87,7 @@ function LoginContent() {
           return;
         }
         const loggedUser = res.user;
-        if (loggedUser && (loggedUser.role === 'admin' || loggedUser.role === 'super_admin')) {
+        if (loggedUser && loggedUser.role === 'super_admin') {
           router.push('/admin');
         } else {
           router.push('/dashboard');
@@ -106,18 +106,40 @@ function LoginContent() {
     }
     setLoading(true);
     setError('');
-    const payload = { email: form.email, password: form.password };
+    const payload = {
+      email: form.email,
+      password: form.password,
+      ...(showMfa && mfaCode.trim() ? { mfa_code: mfaCode.trim() } : {}),
+    };
     try {
       const loggedUser = await login(payload);
-      await addLoginLog({ timestamp: new Date().toISOString(), payload, result: loggedUser });
+      await addLoginLog({ timestamp: new Date().toISOString(), payload: { email: form.email }, result: loggedUser });
       if (loggedUser && loggedUser.role === 'super_admin') {
         router.push('/admin');
       } else {
         router.push('/dashboard');
       }
     } catch (err: unknown) {
+      const rawDetail = (err as any)?.rawDetail;
+      if (rawDetail === 'MFA_REQUIRED' || (typeof rawDetail === 'string' && rawDetail.includes('MFA_REQUIRED'))) {
+        setShowMfa(true);
+        setError('Informe o código de segurança de 6 dígitos gerado no aplicativo autenticador do seu celular.');
+        return;
+      }
+      if (rawDetail && typeof rawDetail === 'object' && rawDetail.code === 'MFA_ENROLLMENT_REQUIRED') {
+        const qrDataUrl = await QRCode.toDataURL(rawDetail.provisioning_uri || '');
+        setMfaEnrollData({
+          mfa_enrollment_token: rawDetail.mfa_enrollment_token,
+          secret: rawDetail.secret,
+          provisioning_uri: rawDetail.provisioning_uri,
+          backup_codes: Array.isArray(rawDetail.backup_codes) ? rawDetail.backup_codes : [],
+          qrDataUrl,
+        });
+        setError('');
+        return;
+      }
       const msg = err instanceof Error ? err.message : String(err);
-      await addLoginLog({ timestamp: new Date().toISOString(), payload, error: err });
+      await addLoginLog({ timestamp: new Date().toISOString(), payload: { email: form.email }, error: msg });
       setError(msg || 'Credenciais inválidas ou acesso não autorizado.');
     } finally {
       setLoading(false);

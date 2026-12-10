@@ -71,14 +71,28 @@ export default function InhoPage() {
           <span className="block text-sm font-normal text-slate-400 mt-1">Um produto Orbe Systems.</span>
         </blockquote>
 
-        <a
-          href="https://inho.orbesystems.com.br/login"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-block bg-[#8b5cf6] hover:bg-white text-white hover:text-black font-bold uppercase tracking-widest text-sm px-8 py-4 transition-all duration-300"
-        >
-          Acessar INHO via Orbe SSO
-        </a>
+        <div className="flex flex-wrap items-center gap-4">
+          <Link
+            href="/assinar"
+            className="inline-block bg-neon-cyan hover:bg-white text-black font-bold uppercase tracking-widest text-sm px-8 py-4 transition-all duration-300"
+          >
+            Ver Planos e Assinar INHO
+          </Link>
+          <a
+            href="https://inho.orbesystems.com.br/login"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-block bg-[#8b5cf6] hover:bg-white text-white hover:text-black font-bold uppercase tracking-widest text-sm px-8 py-4 transition-all duration-300"
+          >
+            Acessar INHO via Orbe SSO
+          </a>
+        </div>
+
+        <footer className="pt-8 border-t border-slate-800 flex flex-wrap gap-5 text-xs text-slate-400">
+          <Link href="/privacidade" className="hover:text-neon-cyan">Política de Privacidade</Link>
+          <Link href="/termos" className="hover:text-neon-cyan">Termos de Uso</Link>
+          <Link href="/dpo" className="hover:text-neon-cyan">Canal DPO (LGPD Art. 41)</Link>
+        </footer>
       </article>
     </main>
   );

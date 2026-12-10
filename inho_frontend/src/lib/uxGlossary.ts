@@ -89,8 +89,16 @@ export function humanizeApiError(status: number, rawMessage: string): string {
     return 'Esta conta passa de R$ 5.000,00 e está aguardando aprovação do gestor. Peça ao administrador para clicar em "Aprovar" antes de registrar o pagamento.';
   }
 
+  if (status === 402 || upper.includes('PLAN_UPGRADE_REQUIRED') || upper.includes('QUOTA_EXCEEDED')) {
+    if (msg && !upper.startsWith('PLAN_UPGRADE_REQUIRED:') && /[à-ú]/i.test(msg)) {
+      return msg;
+    }
+    const cleanReason = msg.replace(/^PLAN_UPGRADE_REQUIRED\s*:\s*/i, '').trim();
+    return cleanReason || 'Este módulo ou limite não está habilitado no plano atual da sua empresa. Solicite ao administrador a ampliação do pacote em Planos.';
+  }
+
   if (upper.includes('PAYMENT_REQUIRED')) {
-    return 'Acesso pendente de ativação ou assinatura inativa. Confira seu e-mail digitado ou fale com o administrador da empresa.';
+    return 'Assinatura pendente de regularização ou conta temporariamente pausada. Fale com o administrador da empresa ou suporte Orbe Systems.';
   }
 
   if (upper.includes('MFA_REQUIRED') || upper.includes('2FA')) {

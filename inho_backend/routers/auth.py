@@ -28,7 +28,8 @@ from db.session import get_db
 from models.models import AuditAction, User, UserRole
 from schemas.schemas import (
     LoginRequest, RegisterRequest, TokenResponse, RefreshRequest,
-    WebhookProvisionRequest, WelcomeSetupRequest, MFASetupResponse, MFAVerifyRequest
+    WebhookProvisionRequest, WelcomeSetupRequest, MFASetupResponse, MFAVerifyRequest,
+    MFAStatusResponse, MFADisableRequest,
 )
 from services.audit import write_audit
 from core.deps import get_current_user
@@ -51,7 +52,7 @@ def _is_mandatory_mfa_active() -> bool:
 
 
 def _is_admin_mfa_active() -> bool:
-    """Exige Authenticator App especificamente para admin e super_admin quando ENFORCE_ADMIN_MFA=true."""
+    """Exige Authenticator App exclusivamente para super_admin da plataforma quando ENFORCE_ADMIN_MFA=true."""
     env_val = os.environ.get("ENFORCE_ADMIN_MFA", "").strip().lower()
     if env_val in ("true", "1", "yes"):
         return True
@@ -63,25 +64,32 @@ def _is_admin_mfa_active() -> bool:
 
 
 def _is_mandatory_mfa_active_for_user(user: User) -> bool:
-    """Determina se o perfil do usuário exige 2FA TOTP obrigatório."""
+    """Determina se o perfil do usuário exige 2FA TOTP obrigatório (global via ENFORCE_MANDATORY_MFA ou super_admin via ENFORCE_ADMIN_MFA)."""
     if _is_mandatory_mfa_active():
         return True
     if _is_admin_mfa_active():
         role_str = (user.role.value if hasattr(user.role, "value") else str(user.role or "")).strip().lower()
-        return role_str in ("super_admin", "superadmin", "admin")
+        return role_str in ("super_admin", "superadmin")
     return False
 
 
 def _is_user_mfa_enabled(user: User) -> bool:
     """
-    Verifica se o 2FA deve ser cobrado no login (global via ENFORCE_MANDATORY_MFA ou somente admins via ENFORCE_ADMIN_MFA).
+    Verifica se o 2FA TOTP está ativado na conta do usuário (obrigatório p/ super_admin ou ativado opcionalmente pelo cliente).
     """
-    if not _is_mandatory_mfa_active_for_user(user):
-        return False
     val = getattr(user, "is_mfa_enabled", False)
     if isinstance(val, str):
-        return val.strip().lower() in ("true", "1", "t", "yes")
-    return bool(val)
+        enabled = val.strip().lower() in ("true", "1", "t", "yes")
+    else:
+        enabled = bool(val)
+    return enabled and bool(getattr(user, "otp_secret", None))
+
+
+def _invalidate_user_cache(db_user: User) -> None:
+    from core.deps import _USER_CACHE
+    _USER_CACHE.pop(str(db_user.id), None)
+    if getattr(db_user, "email", None):
+        _USER_CACHE.pop(str(db_user.email), None)
 
 
 def _create_mfa_enrollment_token(user_id: str) -> str:
@@ -235,64 +243,82 @@ async def login(
     if not user.is_active:
         raise HTTPException(status_code=403, detail="Conta desativada")
 
+    _needs_mfa_re_enroll = False
     if _is_user_mfa_enabled(user):
-        if mfa_limiter.is_locked(user.email):
-            raise HTTPException(
-                status_code=429,
-                detail="Muitas tentativas falhas de 2FA. Conta bloqueada temporariamente por 15 minutos por seguranca."
-            )
-
-        if not body.mfa_code:
-            raise HTTPException(status_code=403, detail="MFA_REQUIRED")
-
-        # 1. Decrypt TOTP secret (AES-256)
         plain_secret = decrypt_secret(user.otp_secret)
-        totp = pyotp.TOTP(plain_secret)
+        try:
+            totp = pyotp.TOTP(plain_secret)
+            _ = totp.now()
+        except Exception:
+            totp = None
+            if _is_mandatory_mfa_active_for_user(user):
+                _needs_mfa_re_enroll = True
 
-        is_totp_valid = totp.verify(body.mfa_code, valid_window=1)
-        is_backup_valid = False
+        if not _needs_mfa_re_enroll:
+            if mfa_limiter.is_locked(user.email):
+                raise HTTPException(
+                    status_code=429,
+                    detail="Muitas tentativas falhas de 2FA. Conta bloqueada temporariamente por 15 minutos por seguranca."
+                )
 
-        # 2. Check Emergency Backup Recovery Codes if TOTP failed
-        user_backup_list = []
-        if user.backup_codes:
+            if not body.mfa_code:
+                raise HTTPException(status_code=403, detail="MFA_REQUIRED")
+
+            is_totp_valid = bool(totp and totp.verify(body.mfa_code.strip(), valid_window=1))
+            is_backup_valid = False
+
+            # 2. Check Emergency Backup Recovery Codes if TOTP failed
+            user_backup_list = []
+            if user.backup_codes:
+                try:
+                    user_backup_list = json.loads(user.backup_codes)
+                except Exception:
+                    user_backup_list = []
+
+            clean_input_code = body.mfa_code.strip().upper()
+            if not is_totp_valid and clean_input_code in user_backup_list:
+                is_backup_valid = True
+                # Single-use: remove consumed backup code
+                user_backup_list.remove(clean_input_code)
+                user.backup_codes = json.dumps(user_backup_list)
+                _invalidate_user_cache(user)
+                await db.commit()
+
+            if not is_totp_valid and not is_backup_valid:
+                remaining = mfa_limiter.record_failure(user.email)
+                raise HTTPException(
+                    status_code=401,
+                    detail=f"Codigo 2FA invalido ou expirado. Tentativas restantes antes do bloqueio: {remaining}"
+                )
+
+            # Successful verification -> Reset rate limiter
+            mfa_limiter.reset(user.email)
+
+    if (not _is_user_mfa_enabled(user) or _needs_mfa_re_enroll) and _is_mandatory_mfa_active_for_user(user):
+        plain_secret = ""
+        if user.otp_secret and not _needs_mfa_re_enroll:
+            candidate = decrypt_secret(user.otp_secret)
             try:
-                user_backup_list = json.loads(user.backup_codes)
+                _ = pyotp.TOTP(candidate).now()
+                plain_secret = candidate
             except Exception:
-                user_backup_list = []
-
-        clean_input_code = body.mfa_code.strip().upper()
-        if not is_totp_valid and clean_input_code in user_backup_list:
-            is_backup_valid = True
-            # Single-use: remove consumed backup code
-            user_backup_list.remove(clean_input_code)
-            user.backup_codes = json.dumps(user_backup_list)
-            await db.commit()
-
-        if not is_totp_valid and not is_backup_valid:
-            remaining = mfa_limiter.record_failure(user.email)
-            raise HTTPException(
-                status_code=401,
-                detail=f"Codigo 2FA invalido ou expirado. Tentativas restantes antes do bloqueio: {remaining}"
-            )
-
-        # Successful verification -> Reset rate limiter
-        mfa_limiter.reset(user.email)
-    elif _is_mandatory_mfa_active_for_user(user):
-        if not user.otp_secret:
+                plain_secret = ""
+        if not plain_secret:
             plain_secret = pyotp.random_base32()
             user.otp_secret = encrypt_secret(plain_secret)
-        else:
-            plain_secret = decrypt_secret(user.otp_secret)
+            user.is_mfa_enabled = False
 
-        if not user.backup_codes:
+        if not user.backup_codes or _needs_mfa_re_enroll:
             raw_backup_codes = [f"{secrets.token_hex(2).upper()}-{secrets.token_hex(2).upper()}" for _ in range(8)]
             user.backup_codes = json.dumps(raw_backup_codes)
         else:
             try:
                 raw_backup_codes = json.loads(user.backup_codes)
             except Exception:
-                raw_backup_codes = []
+                raw_backup_codes = [f"{secrets.token_hex(2).upper()}-{secrets.token_hex(2).upper()}" for _ in range(8)]
+                user.backup_codes = json.dumps(raw_backup_codes)
 
+        _invalidate_user_cache(user)
         await db.commit()
         totp = pyotp.TOTP(plain_secret)
         provisioning_uri = totp.provisioning_uri(name=user.email, issuer_name="INHO Platform")
@@ -429,59 +455,188 @@ async def logout(
     return None
 
 
+@router.get("/mfa/status", response_model=MFAStatusResponse)
+async def mfa_status(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Retorna o status atual do 2FA da conta (opcional para clientes; obrigatório para super_admin com ENFORCE_ADMIN_MFA)."""
+    res = await db.execute(select(User).where(cast(User.id, String) == str(user.id)))
+    db_user = res.scalar_one_or_none() or user
+    role_str = (db_user.role.value if hasattr(db_user.role, "value") else str(db_user.role or "admin")).strip().lower()
+    backup_count = 0
+    if getattr(db_user, "backup_codes", None):
+        try:
+            parsed = json.loads(db_user.backup_codes)
+            if isinstance(parsed, list):
+                backup_count = len(parsed)
+        except Exception:
+            backup_count = 0
+    return MFAStatusResponse(
+        is_mfa_enabled=_is_user_mfa_enabled(db_user),
+        is_mandatory=_is_mandatory_mfa_active_for_user(db_user),
+        role=role_str,
+        backup_codes_remaining=backup_count,
+    )
+
+
 @router.post("/mfa/setup", response_model=MFASetupResponse)
 async def mfa_setup(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Gera chave secreta TOTP (criptografada com AES-256) e 8 códigos de emergência (Break Glass)."""
-    # Todos os perfis podem ativar/reconfigurar Authenticator App (MFA obrigatório)
+    """Gera chave secreta TOTP (criptografada com MultiFernet AES-256) e 8 códigos de emergência (Break Glass)."""
+    res = await db.execute(select(User).where(cast(User.id, String) == str(user.id)))
+    db_user = res.scalar_one_or_none()
+    if not db_user:
+        raise HTTPException(status_code=404, detail="Usuário não encontrado.")
+
+    if _is_user_mfa_enabled(db_user):
+        raise HTTPException(
+            status_code=400,
+            detail="A autenticação em 2 etapas (2FA) já está ativa nesta conta. Desative-a primeiro caso deseje gerar um novo QR Code.",
+        )
 
     plain_secret = pyotp.random_base32()
-    # AES-256 Fernet Encryption at rest
-    user.otp_secret = encrypt_secret(plain_secret)
+    db_user.otp_secret = encrypt_secret(plain_secret)
+    db_user.is_mfa_enabled = False
 
-    # Generate 8 single-use emergency backup recovery codes
     raw_backup_codes = [f"{secrets.token_hex(2).upper()}-{secrets.token_hex(2).upper()}" for _ in range(8)]
-    user.backup_codes = json.dumps(raw_backup_codes)
+    db_user.backup_codes = json.dumps(raw_backup_codes)
 
+    _invalidate_user_cache(db_user)
     await db.commit()
 
     totp = pyotp.TOTP(plain_secret)
-    provisioning_uri = totp.provisioning_uri(name=user.email, issuer_name="INHO Platform")
+    provisioning_uri = totp.provisioning_uri(name=db_user.email, issuer_name="INHO Platform")
     return MFASetupResponse(secret=plain_secret, provisioning_uri=provisioning_uri, backup_codes=raw_backup_codes)
 
 
 @router.post("/mfa/verify", response_model=dict)
 async def mfa_verify(
+    request: Request,
     body: MFAVerifyRequest,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Valida o código de 6 dígitos gerado pelo app de 2FA e ativa o MFA para a conta."""
-    if not user.otp_secret:
-        raise HTTPException(status_code=400, detail="MFA nao foi iniciado para este usuario")
+    """Valida o código de 6 dígitos gerado pelo Authenticator App e ativa o 2FA para a conta."""
+    res = await db.execute(select(User).where(cast(User.id, String) == str(user.id)))
+    db_user = res.scalar_one_or_none()
+    if not db_user or not db_user.otp_secret:
+        raise HTTPException(status_code=400, detail="MFA nao foi iniciado para este usuario. Clique em Gerar QR Code primeiro.")
 
-    if mfa_limiter.is_locked(user.email):
+    if mfa_limiter.is_locked(db_user.email):
         raise HTTPException(
             status_code=429,
             detail="Muitas tentativas falhas de 2FA. Bloqueado por 15 minutos por seguranca."
         )
 
-    plain_secret = decrypt_secret(user.otp_secret)
+    plain_secret = decrypt_secret(db_user.otp_secret)
     totp = pyotp.TOTP(plain_secret)
 
-    if not totp.verify(body.code, valid_window=1):
-        remaining = mfa_limiter.record_failure(user.email)
+    if not totp.verify(body.code.strip(), valid_window=1):
+        remaining = mfa_limiter.record_failure(db_user.email)
         raise HTTPException(
             status_code=401,
             detail=f"Codigo 2FA invalido ou expirado. Tentativas restantes: {remaining}"
         )
 
-    mfa_limiter.reset(user.email)
-    user.is_mfa_enabled = True
+    mfa_limiter.reset(db_user.email)
+    db_user.is_mfa_enabled = True
+    _invalidate_user_cache(db_user)
+    try:
+        await write_audit(
+            db,
+            action=AuditAction.UPDATE,
+            entity="auth_mfa_enabled",
+            user=db_user,
+            detail=f"2FA ativado voluntariamente nas Configurações de Segurança para {db_user.email}",
+            request=request,
+        )
+    except Exception:
+        pass
     await db.commit()
     return {"message": "MFA ativado com sucesso!", "is_mfa_enabled": True}
+
+
+@router.post("/mfa/disable", response_model=dict)
+@_limiter.limit("10/minute")
+async def mfa_disable(
+    request: Request,
+    body: MFADisableRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Desativa o 2FA opcional de clientes (bloqueado para super_admin quando ENFORCE_ADMIN_MFA=True)."""
+    res = await db.execute(select(User).where(cast(User.id, String) == str(user.id)))
+    db_user = res.scalar_one_or_none()
+    if not db_user:
+        raise HTTPException(status_code=404, detail="Usuário não encontrado.")
+
+    if _is_mandatory_mfa_active_for_user(db_user):
+        raise HTTPException(
+            status_code=403,
+            detail="A autenticação em 2 etapas (2FA) é obrigatória para administradores da plataforma (super_admin) e não pode ser desativada.",
+        )
+
+    raw_pwd = (body.password or "").strip()
+    raw_code = (body.code or "").strip()
+    if not raw_pwd and not raw_code:
+        raise HTTPException(
+            status_code=400,
+            detail="Informe sua senha atual ou um código 2FA válido para confirmar a desativação.",
+        )
+
+    confirmed = False
+    if raw_pwd:
+        confirmed = verify_password(raw_pwd, db_user.password_hash)
+        if not confirmed and body.password and body.password != raw_pwd:
+            confirmed = verify_password(body.password, db_user.password_hash)
+
+    if not confirmed and raw_code and db_user.otp_secret:
+        if mfa_limiter.is_locked(db_user.email):
+            raise HTTPException(
+                status_code=429,
+                detail="Muitas tentativas falhas de 2FA. Bloqueado por 15 minutos por seguranca.",
+            )
+        try:
+            plain_secret = decrypt_secret(db_user.otp_secret)
+            if pyotp.TOTP(plain_secret).verify(raw_code, valid_window=1):
+                confirmed = True
+                mfa_limiter.reset(db_user.email)
+        except Exception:
+            pass
+        if not confirmed and db_user.backup_codes:
+            try:
+                b_list = json.loads(db_user.backup_codes)
+                if isinstance(b_list, list) and raw_code.upper() in b_list:
+                    confirmed = True
+                    mfa_limiter.reset(db_user.email)
+            except Exception:
+                pass
+        if not confirmed and not raw_pwd:
+            mfa_limiter.record_failure(db_user.email)
+
+    if not confirmed:
+        raise HTTPException(status_code=401, detail="Senha atual ou código 2FA inválido.")
+
+    db_user.is_mfa_enabled = False
+    db_user.otp_secret = None
+    db_user.backup_codes = None
+    _invalidate_user_cache(db_user)
+    try:
+        await write_audit(
+            db,
+            action=AuditAction.UPDATE,
+            entity="auth_mfa_disabled",
+            user=db_user,
+            detail=f"2FA opcional desativado pelo usuário {db_user.email}",
+            request=request,
+        )
+    except Exception:
+        pass
+    await db.commit()
+    return {"message": "Autenticação em 2 etapas (2FA) desativada com sucesso.", "is_mfa_enabled": False}
 
 
 @router.post("/mfa/enroll-confirm", response_model=_MFAEnrollConfirmResponse)
@@ -523,6 +678,7 @@ async def mfa_enroll_confirm(
 
     mfa_limiter.reset(user.email)
     user.is_mfa_enabled = True
+    _invalidate_user_cache(user)
     await db.commit()
 
     role_val = user.role.value if hasattr(user.role, "value") else str(user.role)
@@ -551,7 +707,11 @@ async def mfa_enroll_confirm(
     except Exception:
         pass
 
-    return _MFAEnrollConfirmResponse(access_token=access, refresh_token=refresh, requires_password_change=True)
+    return _MFAEnrollConfirmResponse(
+        access_token=access,
+        refresh_token=refresh,
+        requires_password_change=_is_mandatory_mfa_active(),
+    )
 
 
 @router.post("/change-password", response_model=dict)

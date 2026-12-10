@@ -56,7 +56,19 @@ class MFASetupResponse(BaseModel):
 
 
 class MFAVerifyRequest(BaseModel):
-    code: str = Field(..., min_length=6, max_length=6)
+    code: str = Field(..., min_length=6, max_length=12)
+
+
+class MFAStatusResponse(BaseModel):
+    is_mfa_enabled: bool = False
+    is_mandatory: bool = False
+    role: str = "admin"
+    backup_codes_remaining: int = 0
+
+
+class MFADisableRequest(BaseModel):
+    password: Optional[str] = None
+    code: Optional[str] = None
 
 
 # ── User ──────────────────────────────────────────────────────────

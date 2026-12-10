@@ -2,12 +2,21 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Terminal, ShieldAlert } from 'lucide-react';
+import { Terminal, ShieldAlert, ShieldCheck } from 'lucide-react';
+import QRCode from 'qrcode';
 import { PROXY_BASE_URL } from '@/lib/api';
 
 export default function AdminLogin() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [mfaCode, setMfaCode] = useState('');
+  const [showMfaInput, setShowMfaInput] = useState(false);
+  const [mfaEnroll, setMfaEnroll] = useState<{
+    secret: string;
+    provisioning_uri: string;
+    backup_codes: string[];
+    qrDataUrl: string;
+  } | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const router = useRouter();
@@ -20,7 +29,7 @@ export default function AdminLogin() {
     setLoading(true);
 
     const trimmedPassword = password.trim();
-    console.log('[FRONTEND] Sending login:', { username, password: trimmedPassword, passwordLength: trimmedPassword.length });
+    const trimmedMfa = mfaCode.trim();
 
     let success = false;
     let attempts = 0;
@@ -33,11 +42,47 @@ export default function AdminLogin() {
           headers: {
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({ email: username, password: trimmedPassword }),
+          body: JSON.stringify({
+            email: username,
+            password: trimmedPassword,
+            ...(trimmedMfa ? { mfa_code: trimmedMfa } : {}),
+          }),
         });
 
         if (!res.ok) {
+          let payloadDetail: any = null;
+          try {
+            const errJson = await res.json();
+            payloadDetail = errJson?.detail;
+          } catch {
+            payloadDetail = null;
+          }
+
+          if (res.status === 403 && payloadDetail === 'MFA_REQUIRED') {
+            setShowMfaInput(true);
+            setError('2FA TOTP REQUIRED: ENTER 6-DIGIT AUTHENTICATOR CODE.');
+            setLoading(false);
+            return;
+          }
+
+          if (res.status === 403 && payloadDetail && typeof payloadDetail === 'object' && payloadDetail.code === 'MFA_ENROLLMENT_REQUIRED') {
+            const qrDataUrl = await QRCode.toDataURL(payloadDetail.provisioning_uri || '');
+            setMfaEnroll({
+              secret: payloadDetail.secret,
+              provisioning_uri: payloadDetail.provisioning_uri,
+              backup_codes: Array.isArray(payloadDetail.backup_codes) ? payloadDetail.backup_codes : [],
+              qrDataUrl,
+            });
+            setShowMfaInput(true);
+            setError('');
+            setLoading(false);
+            return;
+          }
+
           if (res.status === 401) {
+            if (payloadDetail === 'INVALID_MFA_CODE') {
+              throw new Error('INVALID OR EXPIRED 2FA CODE.');
+            }
             throw new Error('ACCESS DENIED. INVALID CREDENTIALS.');
           }
           if (res.status === 429) {
@@ -128,12 +173,56 @@ export default function AdminLogin() {
             />
           </div>
 
+          {mfaEnroll && (
+            <div className="border border-neon-green/40 bg-neon-green/5 p-4 space-y-3">
+              <div className="flex items-center gap-2 text-neon-green text-xs font-bold uppercase">
+                <ShieldCheck size={16} />
+                <span>SuperAdmin 2FA Enrollment Required</span>
+              </div>
+              <div className="flex flex-col items-center bg-white p-2 w-40 h-40 mx-auto">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={mfaEnroll.qrDataUrl} alt="Authenticator QR Code" className="w-full h-full" />
+              </div>
+              <p className="text-[10px] text-neon-green/80 font-mono break-all text-center">
+                KEY: {mfaEnroll.secret}
+              </p>
+              {mfaEnroll.backup_codes.length > 0 && (
+                <div className="border-t border-neon-green/20 pt-2">
+                  <p className="text-[10px] text-neon-green/60 uppercase mb-1">Emergency Backup Codes (Save Now):</p>
+                  <div className="grid grid-cols-2 gap-1 text-[10px] font-mono text-neon-green">
+                    {mfaEnroll.backup_codes.map((bc) => (
+                      <span key={bc}>{bc}</span>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {showMfaInput && (
+            <div className="space-y-2">
+              <label className="text-xs uppercase text-neon-green/80">
+                Authenticator 2FA Code (6 Digits or Backup)
+              </label>
+              <input
+                type="text"
+                autoFocus
+                className="w-full bg-transparent border-b border-neon-green px-0 py-2 text-neon-green font-mono tracking-widest focus:outline-none focus:shadow-[0_1px_10px_rgba(57,255,20,0.3)] transition-all placeholder:text-neon-green/20"
+                placeholder="000000"
+                value={mfaCode}
+                onChange={(e) => setMfaCode(e.target.value)}
+                disabled={loading}
+                required
+              />
+            </div>
+          )}
+
           <button
             type="submit"
             disabled={loading}
             className="w-full mt-4 border border-neon-green text-neon-green py-3 text-sm uppercase tracking-widest hover:bg-neon-green hover:text-black transition-colors disabled:opacity-50 flex justify-center"
           >
-            {loading ? 'Authenticating...' : 'Initialize Override'}
+            {loading ? 'Authenticating...' : showMfaInput ? 'Verify 2FA & Override' : 'Initialize Override'}
           </button>
         </form>
 

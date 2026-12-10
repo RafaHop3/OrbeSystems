@@ -154,7 +154,13 @@ export async function apiFetch<T>(
         : detail
           ? JSON.stringify(detail)
           : 'Erro desconhecido na rede';
-    throw new Error(humanizeApiError(res.status, msg));
+    const enrichedError = new Error(humanizeApiError(res.status, msg)) as Error & {
+      status?: number;
+      rawDetail?: any;
+    };
+    enrichedError.status = res.status;
+    enrichedError.rawDetail = detail;
+    throw enrichedError;
   }
 
   return data as T;
@@ -194,6 +200,34 @@ export const authApi = {
     apiFetch<TokenResponse & { requires_password_change?: boolean }>('/api/v1/auth/mfa/enroll-confirm', {
       method: 'POST',
       body: JSON.stringify({ mfa_enrollment_token, code: code.trim() }),
+    }),
+
+  mfaStatus: () =>
+    apiFetch<{
+      is_mfa_enabled: boolean;
+      is_mandatory: boolean;
+      role: string;
+      backup_codes_remaining: number;
+    }>('/api/v1/auth/mfa/status'),
+
+  mfaSetup: () =>
+    apiFetch<{
+      secret: string;
+      provisioning_uri: string;
+      issuer: string;
+      backup_codes: string[];
+    }>('/api/v1/auth/mfa/setup', { method: 'POST' }),
+
+  mfaVerify: (code: string) =>
+    apiFetch<{ message: string; is_mfa_enabled: boolean }>('/api/v1/auth/mfa/verify', {
+      method: 'POST',
+      body: JSON.stringify({ code: code.trim() }),
+    }),
+
+  mfaDisable: (payload: { password?: string; code?: string }) =>
+    apiFetch<{ message: string; is_mfa_enabled: boolean }>('/api/v1/auth/mfa/disable', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
 };
 

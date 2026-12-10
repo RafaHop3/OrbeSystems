@@ -9,6 +9,9 @@ import {
   Building2,
   CreditCard,
   Shield,
+  ShieldCheck,
+  Smartphone,
+  Lock,
   Plus,
   Trash2,
   CheckCircle2,
@@ -18,9 +21,11 @@ import {
   Activity,
   RotateCw,
 } from 'lucide-react';
+import QRCode from 'qrcode';
 import OrBrickRagCard from '@/components/OrBrickRagCard';
 import OrBrickSimulatorCard from '@/components/OrBrickSimulatorCard';
 import { BookOpen, ShieldAlert } from 'lucide-react';
+import { useAuth } from '@/lib/AuthContext';
 import {
   businessesApi,
   settingsApi,
@@ -32,7 +37,11 @@ import {
 } from '@/lib/api';
 
 export default function SettingsPage() {
-  const [activeTab, setActiveTab] = useState<'COMPANY' | 'BANKS' | 'API' | 'TELEMETRY' | 'ORBRICK_RAG' | 'ORBRICK_SIMULATOR' | 'TERMINAL_POS'>('COMPANY');
+  const { user } = useAuth();
+  const normRole = (user?.role || 'admin').toLowerCase();
+  const isCompanyAdmin = normRole === 'admin' || normRole === 'super_admin';
+
+  const [activeTab, setActiveTab] = useState<'COMPANY' | 'SECURITY' | 'BANKS' | 'API' | 'TELEMETRY' | 'ORBRICK_RAG' | 'ORBRICK_SIMULATOR' | 'TERMINAL_POS'>('COMPANY');
   const [loading, setLoading] = useState(true);
 
   // Company / Tenant & Plan Overview
@@ -71,6 +80,96 @@ export default function SettingsPage() {
   const [pwdSaving, setPwdSaving] = useState(false);
   const [pwdFeedback, setPwdFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
+  // Autenticação em 2 Etapas (2FA / Authenticator — Opcional p/ Clientes, Obrigatório p/ Super Admin)
+  const [mfaStatus, setMfaStatus] = useState<{
+    is_mfa_enabled: boolean;
+    is_mandatory: boolean;
+    role: string;
+    backup_codes_remaining: number;
+  } | null>(null);
+  const [mfaSetupDraft, setMfaSetupDraft] = useState<{
+    secret: string;
+    provisioning_uri: string;
+    backup_codes: string[];
+    qrDataUrl: string;
+  } | null>(null);
+  const [mfaVerifyCode, setMfaVerifyCode] = useState('');
+  const [mfaDisableOpen, setMfaDisableOpen] = useState(false);
+  const [mfaDisablePassword, setMfaDisablePassword] = useState('');
+  const [mfaDisableCode, setMfaDisableCode] = useState('');
+  const [mfaBusy, setMfaBusy] = useState(false);
+  const [mfaFeedback, setMfaFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [copiedSecret, setCopiedSecret] = useState(false);
+  const [copiedBackup, setCopiedBackup] = useState(false);
+
+  const handleStartMfaSetup = async () => {
+    setMfaFeedback(null);
+    setMfaBusy(true);
+    try {
+      const data = await authApi.mfaSetup();
+      const qrDataUrl = await QRCode.toDataURL(data.provisioning_uri || '');
+      setMfaSetupDraft({
+        secret: data.secret,
+        provisioning_uri: data.provisioning_uri,
+        backup_codes: Array.isArray(data.backup_codes) ? data.backup_codes : [],
+        qrDataUrl,
+      });
+      setMfaVerifyCode('');
+    } catch (err: any) {
+      setMfaFeedback({ type: 'err', text: err?.message || 'Não foi possível gerar o QR Code do 2FA.' });
+    } finally {
+      setMfaBusy(false);
+    }
+  };
+
+  const handleConfirmMfaVerify = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMfaFeedback(null);
+    if (mfaVerifyCode.trim().length < 6) {
+      setMfaFeedback({ type: 'err', text: 'Digite o código de 6 dígitos exibido no seu aplicativo autenticador.' });
+      return;
+    }
+    setMfaBusy(true);
+    try {
+      await authApi.mfaVerify(mfaVerifyCode.trim());
+      setMfaSetupDraft(null);
+      setMfaVerifyCode('');
+      setMfaFeedback({ type: 'ok', text: 'Autenticação em 2 etapas (2FA) ativada com sucesso! Guarde seus códigos de emergência em local seguro.' });
+      const updated = await authApi.mfaStatus().catch(() => null);
+      if (updated) setMfaStatus(updated);
+    } catch (err: any) {
+      setMfaFeedback({ type: 'err', text: err?.message || 'Código 2FA inválido ou expirado. Confira os 6 dígitos e tente novamente.' });
+    } finally {
+      setMfaBusy(false);
+    }
+  };
+
+  const handleConfirmMfaDisable = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMfaFeedback(null);
+    if (!mfaDisablePassword.trim() && !mfaDisableCode.trim()) {
+      setMfaFeedback({ type: 'err', text: 'Informe sua senha atual ou o código de 6 dígitos do aplicativo para desativar o 2FA.' });
+      return;
+    }
+    setMfaBusy(true);
+    try {
+      await authApi.mfaDisable({
+        ...(mfaDisablePassword.trim() ? { password: mfaDisablePassword.trim() } : {}),
+        ...(mfaDisableCode.trim() ? { code: mfaDisableCode.trim() } : {}),
+      });
+      setMfaDisableOpen(false);
+      setMfaDisablePassword('');
+      setMfaDisableCode('');
+      setMfaFeedback({ type: 'ok', text: 'Autenticação em 2 etapas (2FA) desativada. Você pode reativá-la a qualquer momento.' });
+      const updated = await authApi.mfaStatus().catch(() => null);
+      if (updated) setMfaStatus(updated);
+    } catch (err: any) {
+      setMfaFeedback({ type: 'err', text: err?.message || 'Não foi possível desativar o 2FA. Confira sua senha ou código.' });
+    } finally {
+      setMfaBusy(false);
+    }
+  };
+
   const handleSettingsChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setPwdFeedback(null);
@@ -103,6 +202,19 @@ export default function SettingsPage() {
   const loadSettings = async () => {
     setLoading(true);
     try {
+      const mfaInfo = await authApi.mfaStatus().catch(() => null);
+      if (mfaInfo) setMfaStatus(mfaInfo);
+
+      const roleCheck = (mfaInfo?.role || user?.role || 'admin').toLowerCase();
+      const canManageCompany = roleCheck === 'admin' || roleCheck === 'super_admin' || roleCheck === 'superadmin';
+      if (!canManageCompany) {
+        const bizList = await businessesApi.list().catch(() => []);
+        if (Array.isArray(bizList) && bizList.length > 0) {
+          setBusiness(bizList[0]);
+        }
+        return;
+      }
+
       const [bizList, bankList, tokenList, apmData, overview, readerList] = await Promise.all([
         businessesApi.list().catch(() => []),
         settingsApi.listBanks().catch(() => []),
@@ -125,8 +237,20 @@ export default function SettingsPage() {
   };
 
   useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('tab')?.toLowerCase() === 'security') {
+        setActiveTab('SECURITY');
+      }
+    }
     loadSettings();
   }, []);
+
+  useEffect(() => {
+    if (user && !isCompanyAdmin) {
+      setActiveTab('SECURITY');
+    }
+  }, [user, isCompanyAdmin]);
 
   const handleRegisterReader = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -226,6 +350,347 @@ export default function SettingsPage() {
     setTimeout(() => setCopiedToken(false), 2000);
   };
 
+  const renderMfaAndPasswordSection = () => (
+    <div className="space-y-6">
+      {/* Card: Autenticação em 2 Etapas (2FA / Authenticator App — Opcional p/ Clientes) */}
+      <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-2xl p-5 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1">
+            <h3 className="text-base font-extrabold text-[#0F172A] flex items-center gap-2">
+              <Smartphone size={18} className="text-[#B8860B]" />
+              Autenticação em 2 Etapas (2FA / Aplicativo Autenticador)
+            </h3>
+            <p className="text-xs text-[#475569] leading-relaxed max-w-2xl">
+              {mfaStatus?.is_mandatory
+                ? 'Sua conta possui nível Super Administrador da plataforma, com proteção 2FA obrigatória (ENFORCE_ADMIN_MFA ativo).'
+                : '100% opcional para clientes INHO: ative ou desative quando desejar usando Google Authenticator, Microsoft Authenticator ou Authy no celular.'}{' '}
+              <Link
+                href="/tutorial-authenticator"
+                target="_blank"
+                className="text-[#8B6508] font-bold hover:underline"
+              >
+                Ver passo a passo ilustrado &rarr;
+              </Link>
+            </p>
+          </div>
+
+          <span
+            className={`px-3 py-1 rounded-full text-[11px] font-extrabold uppercase tracking-wider border ${
+              mfaStatus?.is_mfa_enabled
+                ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                : mfaStatus?.is_mandatory
+                ? 'bg-amber-50 text-amber-800 border-amber-300'
+                : 'bg-white text-slate-600 border-slate-300'
+            }`}
+          >
+            {mfaStatus?.is_mfa_enabled
+              ? mfaStatus?.is_mandatory
+                ? '2FA Ativo (Obrigatório)'
+                : '2FA Ativo (Opcional)'
+              : mfaStatus?.is_mandatory
+              ? 'Pendente de Ativação'
+              : 'Desativado (Opcional)'}
+          </span>
+        </div>
+
+        {mfaFeedback && (
+          <div
+            className={`p-3 rounded-xl text-xs font-bold border ${
+              mfaFeedback.type === 'ok'
+                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                : 'bg-red-50 text-red-700 border-red-200'
+            }`}
+          >
+            {mfaFeedback.text}
+          </div>
+        )}
+
+        {!mfaStatus?.is_mfa_enabled && !mfaSetupDraft && (
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <p className="text-xs text-[#64748B]">
+              Ao clicar ao lado, geraremos o QR Code exclusivo da sua conta ({user?.email || 'usuário ativo'}). O 2FA só passa a valer depois que você confirmar os 6 dígitos.
+            </p>
+            <button
+              type="button"
+              onClick={handleStartMfaSetup}
+              disabled={mfaBusy}
+              className="inline-flex items-center gap-2 bg-gradient-to-r from-[#9A6F0B] via-[#C59B27] to-[#9A6F0B] text-white font-extrabold px-4 py-2.5 rounded-xl text-xs uppercase tracking-wider shadow-sm hover:brightness-105 disabled:opacity-50 transition-all"
+            >
+              <ShieldCheck size={15} />
+              {mfaBusy ? 'Gerando QR Code...' : 'Ativar 2FA (Gerar QR Code)'}
+            </button>
+          </div>
+        )}
+
+        {mfaSetupDraft && (
+          <div className="bg-white border border-amber-200 rounded-2xl p-5 space-y-5 animate-fade-in">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-5 items-center">
+              <div className="flex flex-col items-center justify-center bg-[#F8FAFC] border border-slate-200 rounded-2xl p-4">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={mfaSetupDraft.qrDataUrl}
+                  alt="QR Code Authenticator 2FA"
+                  className="w-44 h-44 rounded-xl border border-slate-200 bg-white p-1"
+                />
+                <span className="text-[10px] font-bold text-[#64748B] uppercase tracking-wider mt-2 text-center">
+                  Aponte a câmera do Authenticator
+                </span>
+              </div>
+
+              <div className="md:col-span-2 space-y-4">
+                <div>
+                  <label className="text-[11px] font-mono uppercase text-[#64748B] block mb-1">
+                    1. Ou digite a chave manual no aplicativo:
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <code className="flex-1 bg-[#F8FAFC] border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono font-bold text-[#0F172A] select-all break-all">
+                      {mfaSetupDraft.secret}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(mfaSetupDraft.secret);
+                        setCopiedSecret(true);
+                        setTimeout(() => setCopiedSecret(false), 2000);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-[#0F172A]"
+                    >
+                      {copiedSecret ? <Check size={14} className="text-emerald-600" /> : <Copy size={14} />}
+                      {copiedSecret ? 'Copiado' : 'Copiar'}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-[11px] font-mono uppercase text-[#64748B]">
+                      2. Guarde seus 8 códigos de emergência (uso único caso perca o celular):
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(mfaSetupDraft.backup_codes.join('\n'));
+                        setCopiedBackup(true);
+                        setTimeout(() => setCopiedBackup(false), 2000);
+                      }}
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-[#8B6508] hover:underline"
+                    >
+                      {copiedBackup ? <Check size={12} /> : <Copy size={12} />}
+                      {copiedBackup ? 'Códigos copiados!' : 'Copiar todos'}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 bg-[#F8FAFC] border border-slate-200 rounded-xl p-3">
+                    {mfaSetupDraft.backup_codes.map((bc) => (
+                      <span
+                        key={bc}
+                        className="text-[11px] font-mono font-bold text-[#0F172A] bg-white border border-slate-200 rounded-lg px-2 py-1 text-center select-all"
+                      >
+                        {bc}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                <form onSubmit={handleConfirmMfaVerify} className="flex flex-wrap items-end gap-3 pt-1">
+                  <div className="flex-1 min-w-[180px]">
+                    <label className="text-[11px] font-mono uppercase text-[#0F172A] font-bold block mb-1">
+                      3. Digite o código de 6 dígitos gerado no celular *
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      required
+                      value={mfaVerifyCode}
+                      onChange={(e) => setMfaVerifyCode(e.target.value.replace(/\D/g, ''))}
+                      placeholder="000000"
+                      className="w-full bg-[#F8FAFC] border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-mono font-extrabold tracking-widest text-[#0F172A] outline-none focus:border-[#B8860B] focus:bg-white"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={mfaBusy}
+                    className="bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold px-5 py-2.5 rounded-xl text-xs uppercase tracking-wider transition-all disabled:opacity-50"
+                  >
+                    {mfaBusy ? 'Validando...' : 'Confirmar e Ativar 2FA'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMfaSetupDraft(null);
+                      setMfaVerifyCode('');
+                    }}
+                    className="px-4 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-100"
+                  >
+                    Cancelar
+                  </button>
+                </form>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {mfaStatus?.is_mfa_enabled && (
+          <div className="pt-2 border-t border-slate-200 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs text-[#334155]">
+                Proteção TOTP ativa para <strong>{user?.email}</strong>
+                {typeof mfaStatus.backup_codes_remaining === 'number' && (
+                  <span className="ml-2 text-[#64748B]">
+                    ({mfaStatus.backup_codes_remaining} códigos de emergência disponíveis)
+                  </span>
+                )}
+              </div>
+
+              {mfaStatus.is_mandatory ? (
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#8B6508] bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-xl">
+                  <Lock size={13} /> Obrigatório para Super Admin
+                </span>
+              ) : !mfaDisableOpen ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMfaFeedback(null);
+                    setMfaDisableOpen(true);
+                  }}
+                  className="px-4 py-2 rounded-xl border border-red-300 bg-white hover:bg-red-50 text-red-700 text-xs font-extrabold uppercase tracking-wider transition-all"
+                >
+                  Desativar 2FA
+                </button>
+              ) : null}
+            </div>
+
+            {!mfaStatus.is_mandatory && mfaDisableOpen && (
+              <form
+                onSubmit={handleConfirmMfaDisable}
+                className="bg-white border border-red-200 rounded-xl p-4 grid grid-cols-1 md:grid-cols-3 gap-3 items-end animate-fade-in"
+              >
+                <div>
+                  <label className="text-[11px] font-mono uppercase text-[#64748B] block mb-1">
+                    Confirme com sua Senha Atual
+                  </label>
+                  <input
+                    type="password"
+                    value={mfaDisablePassword}
+                    onChange={(e) => setMfaDisablePassword(e.target.value)}
+                    placeholder="Sua senha atual"
+                    className="w-full bg-[#F8FAFC] border border-slate-300 rounded-lg p-2.5 text-xs text-[#0F172A] outline-none focus:border-red-400"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-mono uppercase text-[#64748B] block mb-1">
+                    Ou Código 2FA / Emergência
+                  </label>
+                  <input
+                    type="text"
+                    value={mfaDisableCode}
+                    onChange={(e) => setMfaDisableCode(e.target.value)}
+                    placeholder="6 dígitos ou XXXX-XXXX"
+                    className="w-full bg-[#F8FAFC] border border-slate-300 rounded-lg p-2.5 text-xs font-mono text-[#0F172A] outline-none focus:border-red-400"
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="submit"
+                    disabled={mfaBusy}
+                    className="flex-1 bg-red-600 hover:bg-red-700 text-white font-extrabold px-4 py-2.5 rounded-lg text-xs uppercase tracking-wider transition-all disabled:opacity-50"
+                  >
+                    {mfaBusy ? 'Desativando...' : 'Confirmar Desativação'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMfaDisableOpen(false);
+                      setMfaDisablePassword('');
+                      setMfaDisableCode('');
+                    }}
+                    className="px-3 py-2.5 rounded-lg border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-100"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Card: Segurança da Conta — Trocar Minha Senha */}
+      <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-2xl p-5 space-y-4">
+        <div>
+          <h3 className="text-base font-bold text-[#0F172A] flex items-center gap-2">
+            <Key size={17} className="text-inho-teal" />
+            Segurança da Conta — Trocar Minha Senha
+          </h3>
+          <p className="text-xs text-inho-muted mt-0.5">
+            Altere sua senha pessoal de acesso à plataforma quando desejar.
+          </p>
+        </div>
+
+        {pwdFeedback && (
+          <div
+            className={`p-3 rounded-xl text-xs font-bold border ${
+              pwdFeedback.type === 'ok'
+                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                : 'bg-red-50 text-red-700 border-red-200'
+            }`}
+          >
+            {pwdFeedback.text}
+          </div>
+        )}
+
+        <form onSubmit={handleSettingsChangePassword} className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
+          <div>
+            <label className="text-[11px] font-mono uppercase text-inho-muted block mb-1">
+              Senha Atual *
+            </label>
+            <input
+              type="password"
+              required
+              value={currPwd}
+              onChange={(e) => setCurrPwd(e.target.value)}
+              placeholder="Sua senha atual"
+              className="w-full bg-white border border-inho-border rounded-lg p-2.5 text-xs text-[#0F172A] outline-none focus:border-inho-teal"
+            />
+          </div>
+          <div>
+            <label className="text-[11px] font-mono uppercase text-inho-muted block mb-1">
+              Nova Senha (mín. 8 caract.) *
+            </label>
+            <input
+              type="password"
+              required
+              value={newPwd}
+              onChange={(e) => setNewPwd(e.target.value)}
+              placeholder="Nova senha"
+              className="w-full bg-white border border-inho-border rounded-lg p-2.5 text-xs text-[#0F172A] outline-none focus:border-inho-teal"
+            />
+          </div>
+          <div>
+            <label className="text-[11px] font-mono uppercase text-inho-muted block mb-1">
+              Confirmar Nova Senha *
+            </label>
+            <input
+              type="password"
+              required
+              value={confPwd}
+              onChange={(e) => setConfPwd(e.target.value)}
+              placeholder="Repita a nova senha"
+              className="w-full bg-white border border-inho-border rounded-lg p-2.5 text-xs text-[#0F172A] outline-none focus:border-inho-teal"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={pwdSaving}
+            className="bg-inho-teal hover:bg-[#9A6F0B] text-white font-extrabold px-4 py-2.5 rounded-lg text-xs uppercase tracking-wider transition-all"
+          >
+            {pwdSaving ? 'Atualizando...' : 'Trocar Senha'}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+
   return (
     <div className="min-h-screen bg-inho-black p-6 lg:p-8">
       <div className="max-w-5xl mx-auto space-y-6">
@@ -260,76 +725,92 @@ export default function SettingsPage() {
         <div className="grid grid-cols-1 md:grid-cols-4 gap-8">
           {/* Lateral Menu */}
           <div className="space-y-2">
+            {isCompanyAdmin && (
+              <button
+                onClick={() => setActiveTab('COMPANY')}
+                className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-xs font-bold transition-all ${
+                  activeTab === 'COMPANY'
+                    ? 'bg-inho-teal/10 text-inho-teal border border-inho-teal/30'
+                    : 'text-inho-muted hover:bg-[#F1F5F9] hover:text-[#0F172A]'
+                }`}
+              >
+                <Building2 size={16} /> Dados da Empresa
+              </button>
+            )}
             <button
-              onClick={() => setActiveTab('COMPANY')}
+              onClick={() => setActiveTab('SECURITY')}
               className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-xs font-bold transition-all ${
-                activeTab === 'COMPANY'
-                  ? 'bg-inho-teal/10 text-inho-teal border border-inho-teal/30'
+                activeTab === 'SECURITY'
+                  ? 'bg-emerald-500/10 text-emerald-800 border border-emerald-500/30 font-extrabold'
                   : 'text-inho-muted hover:bg-[#F1F5F9] hover:text-[#0F172A]'
               }`}
             >
-              <Building2 size={16} /> Dados da Empresa
+              <ShieldCheck size={16} className="text-emerald-700" /> Segurança &amp; 2FA {mfaStatus?.is_mfa_enabled ? '(Ativo)' : '(Opcional)'}
             </button>
-            <button
-              onClick={() => setActiveTab('BANKS')}
-              className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-xs font-bold transition-all ${
-                activeTab === 'BANKS'
-                  ? 'bg-inho-teal/10 text-inho-teal border border-inho-teal/30'
-                  : 'text-inho-muted hover:bg-[#F1F5F9] hover:text-[#0F172A]'
-              }`}
-            >
-              <CreditCard size={16} /> Integrações Bancárias ({banks.length})
-            </button>
-            <button
-              onClick={() => setActiveTab('API')}
-              className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-xs font-bold transition-all ${
-                activeTab === 'API'
-                  ? 'bg-inho-teal/10 text-inho-teal border border-inho-teal/30'
-                  : 'text-inho-muted hover:bg-[#F1F5F9] hover:text-[#0F172A]'
-              }`}
-            >
-              <Key size={16} /> Chaves de API ({tokens.length})
-            </button>
-            <button
-              onClick={() => setActiveTab('ORBRICK_RAG')}
-              className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-xs font-bold transition-all ${
-                activeTab === 'ORBRICK_RAG'
-                  ? 'bg-amber-500/10 text-[#8B6508] border border-amber-500/30 font-extrabold'
-                  : 'text-inho-muted hover:bg-[#F1F5F9] hover:text-[#0F172A]'
-              }`}
-            >
-              <BookOpen size={16} className="text-[#B8860B]" /> Regras e Documentos da Empresa
-            </button>
-            <button
-              onClick={() => setActiveTab('ORBRICK_SIMULATOR')}
-              className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-xs font-bold transition-all ${
-                activeTab === 'ORBRICK_SIMULATOR'
-                  ? 'bg-red-500/10 text-red-600 border border-red-500/30 font-extrabold'
-                  : 'text-inho-muted hover:bg-[#F1F5F9] hover:text-[#0F172A]'
-              }`}
-            >
-              <ShieldAlert size={16} className="text-red-600" /> Simulador Cyber Safety
-            </button>
-            <button
-              onClick={() => setActiveTab('TERMINAL_POS')}
-              className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-extrabold uppercase tracking-wider transition-all ${
-                activeTab === 'TERMINAL_POS'
-                  ? 'bg-gradient-to-r from-[#9A6F0B] to-[#C59B27] text-white shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-              }`}
-            >
-              <CreditCard size={15} /> Maquininha (Stripe Terminal)
-            </button>
-            <button
-              onClick={() => setActiveTab('TELEMETRY')}
-              className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-xs font-bold transition-all ${
-                activeTab === 'TELEMETRY'
-                  ? 'bg-inho-teal/10 text-inho-teal border border-inho-teal/30'
-                  : 'text-inho-muted hover:bg-[#F1F5F9] hover:text-[#0F172A]'
-              }`}
-            >
-              <Activity size={16} /> Telemetria APM & KMS
-            </button>
+            {isCompanyAdmin && (
+              <>
+                <button
+                  onClick={() => setActiveTab('BANKS')}
+                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-xs font-bold transition-all ${
+                    activeTab === 'BANKS'
+                      ? 'bg-inho-teal/10 text-inho-teal border border-inho-teal/30'
+                      : 'text-inho-muted hover:bg-[#F1F5F9] hover:text-[#0F172A]'
+                  }`}
+                >
+                  <CreditCard size={16} /> Integrações Bancárias ({banks.length})
+                </button>
+                <button
+                  onClick={() => setActiveTab('API')}
+                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-xs font-bold transition-all ${
+                    activeTab === 'API'
+                      ? 'bg-inho-teal/10 text-inho-teal border border-inho-teal/30'
+                      : 'text-inho-muted hover:bg-[#F1F5F9] hover:text-[#0F172A]'
+                  }`}
+                >
+                  <Key size={16} /> Chaves de API ({tokens.length})
+                </button>
+                <button
+                  onClick={() => setActiveTab('ORBRICK_RAG')}
+                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-xs font-bold transition-all ${
+                    activeTab === 'ORBRICK_RAG'
+                      ? 'bg-amber-500/10 text-[#8B6508] border border-amber-500/30 font-extrabold'
+                      : 'text-inho-muted hover:bg-[#F1F5F9] hover:text-[#0F172A]'
+                  }`}
+                >
+                  <BookOpen size={16} className="text-[#B8860B]" /> Regras e Documentos da Empresa
+                </button>
+                <button
+                  onClick={() => setActiveTab('ORBRICK_SIMULATOR')}
+                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-xs font-bold transition-all ${
+                    activeTab === 'ORBRICK_SIMULATOR'
+                      ? 'bg-red-500/10 text-red-600 border border-red-500/30 font-extrabold'
+                      : 'text-inho-muted hover:bg-[#F1F5F9] hover:text-[#0F172A]'
+                  }`}
+                >
+                  <ShieldAlert size={16} className="text-red-600" /> Simulador Cyber Safety
+                </button>
+                <button
+                  onClick={() => setActiveTab('TERMINAL_POS')}
+                  className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-extrabold uppercase tracking-wider transition-all ${
+                    activeTab === 'TERMINAL_POS'
+                      ? 'bg-gradient-to-r from-[#9A6F0B] to-[#C59B27] text-white shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                  }`}
+                >
+                  <CreditCard size={15} /> Maquininha (Stripe Terminal)
+                </button>
+                <button
+                  onClick={() => setActiveTab('TELEMETRY')}
+                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-xs font-bold transition-all ${
+                    activeTab === 'TELEMETRY'
+                      ? 'bg-inho-teal/10 text-inho-teal border border-inho-teal/30'
+                      : 'text-inho-muted hover:bg-[#F1F5F9] hover:text-[#0F172A]'
+                  }`}
+                >
+                  <Activity size={16} /> Telemetria APM & KMS
+                </button>
+              </>
+            )}
           </div>
 
           {/* Content Area */}
@@ -514,84 +995,25 @@ export default function SettingsPage() {
                   </div>
                 </div>
 
-                {/* Card: Segurança da Conta — Trocar Minha Senha */}
-                <div className="pt-4 border-t border-inho-border space-y-4">
-                  <div>
-                    <h3 className="text-base font-bold text-[#0F172A] flex items-center gap-2">
-                      <Key size={17} className="text-inho-teal" />
-                      Segurança da Conta — Trocar Minha Senha
-                    </h3>
-                    <p className="text-xs text-inho-muted mt-0.5">
-                      Altere sua senha de acesso à plataforma quando desejar.
-                    </p>
-                  </div>
-
-                  {pwdFeedback && (
-                    <div
-                      className={`p-3 rounded-xl text-xs font-bold border ${
-                        pwdFeedback.type === 'ok'
-                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                          : 'bg-red-50 text-red-700 border-red-200'
-                      }`}
-                    >
-                      {pwdFeedback.text}
-                    </div>
-                  )}
-
-                  <form onSubmit={handleSettingsChangePassword} className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
-                    <div>
-                      <label className="text-[11px] font-mono uppercase text-inho-muted block mb-1">
-                        Senha Atual *
-                      </label>
-                      <input
-                        type="password"
-                        required
-                        value={currPwd}
-                        onChange={(e) => setCurrPwd(e.target.value)}
-                        placeholder="Sua senha atual"
-                        className="w-full bg-inho-dark border border-inho-border rounded-lg p-2.5 text-xs text-[#0F172A] outline-none focus:border-inho-teal"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[11px] font-mono uppercase text-inho-muted block mb-1">
-                        Nova Senha (mín. 8 caract.) *
-                      </label>
-                      <input
-                        type="password"
-                        required
-                        value={newPwd}
-                        onChange={(e) => setNewPwd(e.target.value)}
-                        placeholder="Nova senha"
-                        className="w-full bg-inho-dark border border-inho-border rounded-lg p-2.5 text-xs text-[#0F172A] outline-none focus:border-inho-teal"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[11px] font-mono uppercase text-inho-muted block mb-1">
-                        Confirmar Nova Senha *
-                      </label>
-                      <input
-                        type="password"
-                        required
-                        value={confPwd}
-                        onChange={(e) => setConfPwd(e.target.value)}
-                        placeholder="Repita a nova senha"
-                        className="w-full bg-inho-dark border border-inho-border rounded-lg p-2.5 text-xs text-[#0F172A] outline-none focus:border-inho-teal"
-                      />
-                    </div>
-                    <button
-                      type="submit"
-                      disabled={pwdSaving}
-                      className="bg-inho-teal hover:bg-[#9A6F0B] text-white font-extrabold px-4 py-2.5 rounded-lg text-xs uppercase tracking-wider transition-all"
-                    >
-                      {pwdSaving ? 'Atualizando...' : 'Trocar Senha'}
-                    </button>
-                  </form>
+                {/* Segurança da Conta: 2FA Opcional + Troca de Senha */}
+                <div className="pt-4 border-t border-inho-border">
+                  {renderMfaAndPasswordSection()}
                 </div>
-                <div className="hidden"><div><input readOnly
-                      className="w-full bg-inho-dark border border-inho-border rounded-lg p-2.5 text-xs text-[#64748B] font-mono outline-none"
-                    />
-                  </div>
+              </div>
+            )}
+
+            {activeTab === 'SECURITY' && (
+              <div className="glassmorphism p-6 rounded-2xl border border-inho-border space-y-6 animate-fade-in">
+                <div className="border-b border-inho-border pb-4">
+                  <h2 className="text-lg font-extrabold text-[#0F172A] flex items-center gap-2">
+                    <ShieldCheck size={20} className="text-emerald-700" />
+                    Configurações de Segurança da Conta ({user?.full_name || user?.email})
+                  </h2>
+                  <p className="text-xs text-inho-muted mt-1">
+                    Gerencie sua verificação em 2 etapas (QR Code Authenticator — opcional para clientes) e sua senha pessoal de acesso.
+                  </p>
                 </div>
+                {renderMfaAndPasswordSection()}
               </div>
             )}
 

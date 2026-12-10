@@ -73,7 +73,7 @@ async def create_checkout_session(
                 }
             ]
             mode = "payment"
-            success_url = f"{settings.FRONTEND_URL}/ferramentas-premium/databroker-optout?unlocked=true&session_id={CHECKOUT_SESSION_ID}"
+            success_url = f"{settings.FRONTEND_URL}/ferramentas-premium/databroker-optout?unlocked=true&session_id={{CHECKOUT_SESSION_ID}}"
             cancel_url = f"{settings.FRONTEND_URL}/ghost-engine"
             tier_code = "GHOST_ENGINE"
 
@@ -95,7 +95,7 @@ async def create_checkout_session(
                 }
             ]
             mode = "subscription"
-            success_url = f"{settings.FRONTEND_URL}/assinar/sucesso?session_id={CHECKOUT_SESSION_ID}"
+            success_url = f"{settings.FRONTEND_URL}/assinar/sucesso?session_id={{CHECKOUT_SESSION_ID}}"
             cancel_url = f"{settings.FRONTEND_URL}/assinar"
             tier_code = "INHO_ESSENCIAL"
 
@@ -117,7 +117,7 @@ async def create_checkout_session(
                 }
             ]
             mode = "subscription"
-            success_url = f"{settings.FRONTEND_URL}/assinar/sucesso?session_id={CHECKOUT_SESSION_ID}"
+            success_url = f"{settings.FRONTEND_URL}/assinar/sucesso?session_id={{CHECKOUT_SESSION_ID}}"
             cancel_url = f"{settings.FRONTEND_URL}/assinar"
             tier_code = "INHO_COOPERATIVA_OURO"
 
@@ -139,7 +139,7 @@ async def create_checkout_session(
                 }
             ]
             mode = "subscription"
-            success_url = f"{settings.FRONTEND_URL}/assinar/sucesso?session_id={CHECKOUT_SESSION_ID}"
+            success_url = f"{settings.FRONTEND_URL}/assinar/sucesso?session_id={{CHECKOUT_SESSION_ID}}"
             cancel_url = f"{settings.FRONTEND_URL}/assinar"
             tier_code = "INHO_PRO_IA"
 
