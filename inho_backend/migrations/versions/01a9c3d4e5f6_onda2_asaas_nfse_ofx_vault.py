@@ -247,7 +247,7 @@ def upgrade() -> None:
         return
 
     for stmt in _PG_UPGRADE_STATEMENTS:
-        op.execute(stmt)
+        bind.exec_driver_sql(stmt)
 
 
 def downgrade() -> None:

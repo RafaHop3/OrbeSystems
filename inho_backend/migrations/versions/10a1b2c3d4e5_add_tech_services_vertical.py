@@ -309,7 +309,7 @@ def upgrade() -> None:
         )
         return
     for stmt in _DDL_POSTGRES:
-        op.execute(stmt)
+        bind.exec_driver_sql(stmt)
 
 
 def downgrade() -> None:
