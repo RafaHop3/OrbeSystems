@@ -33,6 +33,7 @@ FEATURE_LABELS_PT: Dict[str, str] = {
     "cooperativa_module_enabled": "Módulo Cooperativismo (Quadro Social, Cotas-Partes e Sobras)",
     "turismo_module_enabled": "Módulo INHO Turismo, Milhas e Omnichannel",
     "pdv_terminal_enabled": "Integração PDV Avançado com Stripe Terminal (Smart POS)",
+    "tech_services_module_enabled": "Módulo INHO Tech & Serviços B2B (Contratos MRR, Projetos, SLA e Teto MEI)",
 }
 
 FEATURE_RECOMMENDED_PLAN: Dict[str, str] = {
@@ -41,6 +42,7 @@ FEATURE_RECOMMENDED_PLAN: Dict[str, str] = {
     "cooperativa_module_enabled": "Enterprise & Corporativo (R$ 990/mês)",
     "turismo_module_enabled": "Enterprise & Corporativo ou Vertical Turismo",
     "pdv_terminal_enabled": "INHO Essencial / Pro + OrBrick-IA",
+    "tech_services_module_enabled": "Vertical INHO Tech & Serviços B2B / Enterprise",
 }
 
 
@@ -57,6 +59,9 @@ def resolve_business_entitlements(biz: Business) -> Dict[str, Any]:
     cat_raw = getattr(biz, "category", None)
     cat = (cat_raw.value if hasattr(cat_raw, "value") else str(cat_raw or "OUTROS")).strip().upper()
     sub_status = (getattr(biz, "subscription_status", None) or "active").strip().lower()
+
+    vert = str(getattr(biz, "vertical_type", "SERVICOS_B2B") or "SERVICOS_B2B").strip().upper()
+    tech_flag = bool(getattr(biz, "tech_services_module_enabled", False))
 
     if customized or tier == "INHO_PILOTO_CUSTOM":
         rag_max = int(getattr(biz, "ai_rag_max_chunks", 0) or 0)
@@ -76,6 +81,7 @@ def resolve_business_entitlements(biz: Business) -> Dict[str, Any]:
             "cooperativa_module_enabled": bool(getattr(biz, "cooperativa_module_enabled", False)),
             "turismo_module_enabled": bool(getattr(biz, "turismo_module_enabled", False)),
             "pdv_terminal_enabled": bool(getattr(biz, "pdv_terminal_enabled", True)),
+            "tech_services_module_enabled": tech_flag,
         }
 
     if tier in ("INHO_COOPERATIVA_OURO", "INHO_ENTERPRISE"):
@@ -93,6 +99,7 @@ def resolve_business_entitlements(biz: Business) -> Dict[str, Any]:
             "cooperativa_module_enabled": True,
             "turismo_module_enabled": True,
             "pdv_terminal_enabled": True,
+            "tech_services_module_enabled": tech_flag or vert == "TECH_SAAS_B2B",
         }
 
     if tier == "INHO_PRO_IA":
@@ -111,6 +118,7 @@ def resolve_business_entitlements(biz: Business) -> Dict[str, Any]:
             "cooperativa_module_enabled": bool(getattr(biz, "cooperativa_module_enabled", False)) or cat == "COOPERATIVA",
             "turismo_module_enabled": bool(getattr(biz, "turismo_module_enabled", False)) or cat == "TURISMO",
             "pdv_terminal_enabled": True,
+            "tech_services_module_enabled": tech_flag or vert == "TECH_SAAS_B2B",
         }
 
     # Default: INHO_ESSENCIAL
@@ -134,6 +142,7 @@ def resolve_business_entitlements(biz: Business) -> Dict[str, Any]:
         "cooperativa_module_enabled": coop_ok,
         "turismo_module_enabled": tur_ok,
         "pdv_terminal_enabled": True,
+        "tech_services_module_enabled": tech_flag or vert == "TECH_SAAS_B2B",
     }
 
 

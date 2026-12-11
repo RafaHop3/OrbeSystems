@@ -48,6 +48,7 @@ class BusinessResponse(BaseModel):
     cooperativa_module_enabled: bool = False
     turismo_module_enabled: bool = False
     pdv_terminal_enabled: bool = True
+    tech_services_module_enabled: bool = False
     monthly_ai_quota: int = 500
     monthly_ai_used: int = 0
     ai_tier_profile: str = "TUTORA_FREE"

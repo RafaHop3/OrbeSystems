@@ -56,6 +56,25 @@ class Settings(BaseSettings):
     STRIPE_PRICE_ID_PRO_IA: str = ""
     STRIPE_PRICE_ID_COOPERATIVA_OURO: str = ""
 
+    # ── Onda 2: Asaas PIX/Boleto, NFS-e Nacional & Idempotência ─
+    ASAAS_API_KEY: str = ""
+    ASAAS_WEBHOOK_TOKEN: str = ""
+    ASAAS_BASE_URL: str = "https://api.asaas.com/v3"
+    NFSE_AMBIENTE: str = "producao"
+    REDIS_URL: str = ""
+
+    @field_validator("ASAAS_API_KEY", "ASAAS_WEBHOOK_TOKEN", mode="before")
+    @classmethod
+    def _clean_asaas_secret(cls, v: object) -> str:
+        if v is None:
+            return ""
+        s = str(v).strip()
+        if len(s) >= 2 and ((s[0] == "'" and s[-1] == "'") or (s[0] == '"' and s[-1] == '"')):
+            s = s[1:-1].strip()
+        if "$$aact" in s or "$$aach" in s:
+            s = s.replace("$$", "$")
+        return s
+
     # ── Keep-Alive (Render) ──────────────────────────────────────
     SELF_URL: str = "http://localhost:8000/health"
     KEEP_ALIVE_ENABLED: bool = False       # enable only in production

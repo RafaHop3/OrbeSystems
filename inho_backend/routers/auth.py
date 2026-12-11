@@ -549,7 +549,8 @@ async def mfa_verify(
             db,
             action=AuditAction.UPDATE,
             entity="auth_mfa_enabled",
-            user=db_user,
+            user_id=db_user.id,
+            user_name=db_user.full_name,
             detail=f"2FA ativado voluntariamente nas Configurações de Segurança para {db_user.email}",
             request=request,
         )
@@ -629,7 +630,8 @@ async def mfa_disable(
             db,
             action=AuditAction.UPDATE,
             entity="auth_mfa_disabled",
-            user=db_user,
+            user_id=db_user.id,
+            user_name=db_user.full_name,
             detail=f"2FA opcional desativado pelo usuário {db_user.email}",
             request=request,
         )
@@ -701,7 +703,8 @@ async def mfa_enroll_confirm(
             db,
             action=AuditAction.LOGIN,
             entity="auth_mfa_enrolled",
-            user=user,
+            user_id=user.id,
+            user_name=user.full_name,
             detail=f"MFA obrigatório ativado e login concluído para {user.email}",
         )
     except Exception:
@@ -750,7 +753,8 @@ async def change_password(
             db,
             action=AuditAction.UPDATE,
             entity="auth_password_changed",
-            user=user,
+            user_id=user.id,
+            user_name=user.full_name,
             detail=f"Senha atualizada após ativação de MFA para {user.email}",
         )
     except Exception:

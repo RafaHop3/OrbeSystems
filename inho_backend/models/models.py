@@ -148,11 +148,21 @@ class Business(Base):
     cooperativa_module_enabled = Column(Boolean, nullable=False, default=False, server_default=("0" if _IS_SQLITE else "false"))
     turismo_module_enabled = Column(Boolean, nullable=False, default=False, server_default=("0" if _IS_SQLITE else "false"))
     pdv_terminal_enabled = Column(Boolean, nullable=False, default=True, server_default=("1" if _IS_SQLITE else "true"))
+    tech_services_module_enabled = Column(Boolean, nullable=False, default=False, server_default=("0" if _IS_SQLITE else "false"))
     monthly_ai_quota = Column(Integer, nullable=False, default=500, server_default="500")
     monthly_ai_used = Column(Integer, nullable=False, default=0, server_default="0")
     ai_tier_profile = Column(String(30), nullable=False, default="TUTORA_FREE", server_default="TUTORA_FREE")
     subscription_status = Column(String(20), nullable=False, default="active", server_default="active")
     entitlements_customized = Column(Boolean, nullable=False, default=False, server_default=("0" if _IS_SQLITE else "false"))
+
+    # Onda 2: Automação Fiscal (NFS-e Nacional), PIX/Boleto Asaas, OFX & Onboarding
+    ibge_municipality_code = Column(String(10), nullable=True)
+    nfse_dps_serie = Column(String(10), nullable=False, default="900", server_default="900")
+    nfse_next_dps_number = Column(Integer, nullable=False, default=1, server_default="1")
+    nfse_service_code = Column(String(20), nullable=False, default="010501", server_default="010501")
+    nfse_auto_issue = Column(Boolean, nullable=False, default=True, server_default=("1" if _IS_SQLITE else "true"))
+    default_bank_code = Column(String(20), nullable=True)
+    fiscal_onboarding_completed = Column(Boolean, nullable=False, default=False, server_default=("0" if _IS_SQLITE else "false"))
 
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
     updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc),
@@ -690,6 +700,8 @@ class BillingInvoice(Base):
     last_notification_sent_at= Column(DateTime(timezone=True), nullable=True)
     viewed_at                = Column(DateTime(timezone=True), nullable=True)  # leitura pelo sacado
     remaining_balance        = Column(Numeric(precision=20, scale=8), nullable=True)  # baixa parcial
+    external_payment_id      = Column(String(120), nullable=True)  # ex: pay_... (Asaas)
+    external_invoice_url     = Column(Text, nullable=True)         # URL boleto/fatura Asaas
 
     # Disparos de WhatsApp Anti-Duplicidade (Régua de Cobrança)
     reminder_before_sent_at = Column(DateTime(timezone=True), nullable=True) # Ex: D-3
@@ -1674,4 +1686,242 @@ class RevokedToken(Base):
 
     __table_args__ = (
         {"schema": None if _IS_SQLITE else "inho"},
+    )
+
+
+# ── Vertical 5: INHO Tech & Serviços B2B (TECH_SAAS_B2B — Manual 53) ─────────
+class ServiceContract(Base):
+    __tablename__ = "service_contracts"
+
+    id                       = Column(DB_UUID, primary_key=True, default=lambda: str(uuid.uuid4()))
+    business_id              = Column(DB_UUID, ForeignKey("businesses.id", ondelete="CASCADE"), nullable=False)
+    crm_contact_id           = Column(DB_UUID, ForeignKey("crm_contacts.id", ondelete="SET NULL"), nullable=True)
+    client_business_id       = Column(DB_UUID, ForeignKey("businesses.id", ondelete="SET NULL"), nullable=True)
+    client_name              = Column(String(200), nullable=False)
+    client_document          = Column(String(30), nullable=True)
+    contact_name             = Column(String(150), nullable=True)
+    contact_phone            = Column(String(40), nullable=True)
+    contact_email            = Column(String(200), nullable=True)
+    service_plan_name        = Column(String(160), nullable=False)
+    mrr_cents                = Column(Integer, nullable=False, default=0, server_default="0")
+    setup_fee_cents          = Column(Integer, nullable=False, default=0, server_default="0")
+    billing_day              = Column(Integer, nullable=False, default=10, server_default="10")
+    status                   = Column(String(30), nullable=False, default="ACTIVE", server_default="ACTIVE")
+    readjustment_index       = Column(String(30), nullable=False, default="IPCA", server_default="IPCA")
+    next_readjustment_date   = Column(String(20), nullable=True)
+    planned_mrr_cents        = Column(Integer, nullable=True)
+    start_date               = Column(String(20), nullable=True)
+    notes                    = Column(Text, nullable=True)
+    created_at               = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    updated_at               = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc),
+                                      onupdate=lambda: datetime.now(timezone.utc), nullable=False)
+
+    __table_args__ = (
+        Index("ix_service_contracts_business_id", "business_id"),
+        Index("ix_service_contracts_crm_contact_id", "crm_contact_id"),
+        Index("ix_service_contracts_client_business_id", "client_business_id"),
+        Index("ix_service_contracts_biz_status", "business_id", "status"),
+    )
+
+
+class ServiceProject(Base):
+    __tablename__ = "service_projects"
+
+    id                = Column(DB_UUID, primary_key=True, default=lambda: str(uuid.uuid4()))
+    business_id       = Column(DB_UUID, ForeignKey("businesses.id", ondelete="CASCADE"), nullable=False)
+    contract_id       = Column(DB_UUID, ForeignKey("service_contracts.id", ondelete="CASCADE"), nullable=False)
+    project_name      = Column(String(200), nullable=False)
+    environment_type  = Column(String(30), nullable=False, default="PRODUCTION", server_default="PRODUCTION")
+    production_url    = Column(String(500), nullable=True)
+    repo_or_stack     = Column(String(255), nullable=True)
+    stage             = Column(String(30), nullable=False, default="ONBOARDING", server_default="ONBOARDING")
+    checklist_json    = Column(Text, nullable=False, default="[]", server_default="[]")
+    domain_expires_at = Column(String(20), nullable=True)
+    ssl_expires_at    = Column(String(20), nullable=True)
+    cert_a1_expires_at = Column(String(20), nullable=True)
+    technical_notes   = Column(Text, nullable=True)
+    created_at        = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    updated_at        = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc),
+                               onupdate=lambda: datetime.now(timezone.utc), nullable=False)
+
+    __table_args__ = (
+        Index("ix_service_projects_business_id", "business_id"),
+        Index("ix_service_projects_contract_id", "contract_id"),
+    )
+
+
+class ServiceTicket(Base):
+    __tablename__ = "service_tickets"
+
+    id               = Column(DB_UUID, primary_key=True, default=lambda: str(uuid.uuid4()))
+    business_id      = Column(DB_UUID, ForeignKey("businesses.id", ondelete="CASCADE"), nullable=False)
+    contract_id      = Column(DB_UUID, ForeignKey("service_contracts.id", ondelete="CASCADE"), nullable=False)
+    project_id       = Column(DB_UUID, ForeignKey("service_projects.id", ondelete="SET NULL"), nullable=True)
+    protocol         = Column(String(30), nullable=False)
+    title            = Column(String(220), nullable=False)
+    description      = Column(Text, nullable=True)
+    category         = Column(String(40), nullable=False, default="SUPORTE", server_default="SUPORTE")
+    priority         = Column(String(20), nullable=False, default="MEDIUM", server_default="MEDIUM")
+    status           = Column(String(30), nullable=False, default="OPEN", server_default="OPEN")
+    sla_hours        = Column(Integer, nullable=False, default=4, server_default="4")
+    sla_due_at       = Column(DateTime(timezone=True), nullable=False)
+    resolved_at      = Column(DateTime(timezone=True), nullable=True)
+    resolution_notes = Column(Text, nullable=True)
+    assigned_to_name = Column(String(150), nullable=True)
+    created_by_id    = Column(String(36), nullable=True)
+    created_at       = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    updated_at       = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc),
+                              onupdate=lambda: datetime.now(timezone.utc), nullable=False)
+
+    __table_args__ = (
+        Index("ix_service_tickets_business_id", "business_id"),
+        Index("ix_service_tickets_contract_id", "contract_id"),
+        Index("ix_service_tickets_project_id", "project_id"),
+        Index("ix_service_tickets_biz_status", "business_id", "status"),
+    )
+
+
+
+# ── Onda 2: Automação Fiscal (NFS-e Nacional), Asaas PIX/Boleto, OFX & Idempotência ──
+class FiscalVault(Base):
+    """
+    Cofre MultiFernet por tenant (schema inho, RLS AS RESTRICTIVE):
+    Armazena certificado digital ICP-Brasil A1 (.pfx em base64 criptografado + senha criptografada)
+    e credenciais dedicadas Asaas (API Key + Webhook Token) por business_id.
+    """
+    __tablename__ = "fiscal_vault"
+
+    id                             = Column(DB_UUID, primary_key=True, default=lambda: str(uuid.uuid4()))
+    business_id                    = Column(DB_UUID, ForeignKey("businesses.id", ondelete="CASCADE"), nullable=False, unique=True)
+    pfx_encrypted                  = Column(Text, nullable=True)
+    pfx_password_encrypted         = Column(Text, nullable=True)
+    cert_subject                   = Column(String(255), nullable=True)
+    cert_serial                    = Column(String(120), nullable=True)
+    cert_expires_at                = Column(DateTime(timezone=True), nullable=True)
+    asaas_api_key_encrypted        = Column(Text, nullable=True)
+    asaas_webhook_secret_encrypted = Column(Text, nullable=True)
+    nfse_environment               = Column(String(20), nullable=False, default="producao", server_default="producao")
+    tax_regime                     = Column(String(40), nullable=False, default="simples_nacional", server_default="simples_nacional")
+    op_simp_nac                    = Column(Integer, nullable=True)
+    c_tributacao_municipio         = Column(String(30), nullable=True)
+    aliquota_simples               = Column(Numeric(precision=6, scale=4), nullable=True)
+    address_json                   = Column(Text, nullable=True)
+    is_active                      = Column(Boolean, nullable=False, default=True, server_default=("1" if _IS_SQLITE else "true"))
+    created_at                     = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    updated_at                     = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc),
+                                            onupdate=lambda: datetime.now(timezone.utc), nullable=False)
+
+    __table_args__ = (
+        Index("ix_fiscal_vault_business_id", "business_id"),
+    )
+
+
+class NFSeEmission(Base):
+    """
+    Registro imutável/idempotente de emissão de NFS-e Nacional (SEFIN Nacional / DPS).
+    Garante trava anti-duplicidade por fatura (billing_invoice_id UNIQUE) e DPS único por business_id.
+    """
+    __tablename__ = "nfse_emissions"
+
+    id                 = Column(DB_UUID, primary_key=True, default=lambda: str(uuid.uuid4()))
+    business_id        = Column(DB_UUID, ForeignKey("businesses.id", ondelete="CASCADE"), nullable=False)
+    billing_invoice_id = Column(DB_UUID, ForeignKey("billing_invoices.id", ondelete="CASCADE"), nullable=False, unique=True)
+    dps_serie          = Column(String(10), nullable=False, default="900")
+    dps_number         = Column(Integer, nullable=False)
+    dps_id             = Column(String(100), nullable=True)
+    nfse_number        = Column(String(60), nullable=True)
+    chave_acesso       = Column(String(80), nullable=True, index=True)
+    ambiente           = Column(String(20), nullable=False, default="producao")
+    status             = Column(String(20), nullable=False, default="PENDING")  # PENDING | ISSUED | FAILED
+    xml_nfse           = Column(Text, nullable=True)
+    danfse_pdf_b64     = Column(Text, nullable=True)
+    orbrick_dispatched = Column(Boolean, nullable=False, default=False, server_default=("0" if _IS_SQLITE else "false"))
+    error_code         = Column(String(50), nullable=True)
+    error_message      = Column(Text, nullable=True)
+    issued_at          = Column(DateTime(timezone=True), nullable=True)
+    created_at         = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    updated_at         = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc),
+                                onupdate=lambda: datetime.now(timezone.utc), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("business_id", "dps_serie", "dps_number", name="uq_nfse_emissions_biz_dps"),
+        Index("ix_nfse_emissions_business_id", "business_id"),
+    )
+
+
+class BankStatementOfx(Base):
+    """
+    Extrato bancário importado gratuitamente via .OFX ou .CSV (Sicoob, Sicredi, Cora, Inter, etc.).
+    Deduplicado via UniqueConstraint(business_id, fitid_hash) com INSERT ... ON CONFLICT DO NOTHING.
+    """
+    __tablename__ = "bank_statements_ofx"
+
+    id                 = Column(DB_UUID, primary_key=True, default=lambda: str(uuid.uuid4()))
+    business_id        = Column(DB_UUID, ForeignKey("businesses.id", ondelete="CASCADE"), nullable=False)
+    bank_code          = Column(String(30), nullable=False, default="GENERIC")
+    account_ref        = Column(String(80), nullable=True)
+    source_format      = Column(String(10), nullable=False, default="OFX")  # OFX | CSV
+    fitid              = Column(String(160), nullable=False)
+    fitid_hash         = Column(String(64), nullable=False)
+    posted_at          = Column(DateTime(timezone=True), nullable=False)
+    amount             = Column(Numeric(precision=20, scale=8), nullable=False)
+    tx_type            = Column(String(20), nullable=False, default="CREDIT")  # CREDIT | DEBIT
+    memo               = Column(Text, nullable=True)
+    matched_invoice_id = Column(DB_UUID, ForeignKey("billing_invoices.id", ondelete="SET NULL"), nullable=True)
+    reconciled         = Column(Boolean, nullable=False, default=False, server_default=("0" if _IS_SQLITE else "false"))
+    created_at         = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("business_id", "fitid_hash", name="uq_bank_statements_ofx_biz_fitid"),
+        Index("ix_bank_statements_ofx_business_id", "business_id"),
+        Index("ix_bank_statements_ofx_matched_invoice", "matched_invoice_id"),
+    )
+
+
+class WebhookEvent(Base):
+    """
+    Tabela idempotente de eventos de webhook (Asaas PIX/Boleto, etc.) no schema inho.
+    Garante provider_event_id UNIQUE em nível de banco de dados.
+    """
+    __tablename__ = "webhook_events"
+
+    id                  = Column(DB_UUID, primary_key=True, default=lambda: str(uuid.uuid4()))
+    business_id         = Column(DB_UUID, ForeignKey("businesses.id", ondelete="SET NULL"), nullable=True)
+    provider            = Column(String(50), nullable=False, default="ASAAS")
+    provider_event_id   = Column(String(255), nullable=False, unique=True, index=True)
+    event_type          = Column(String(100), nullable=False)
+    external_payment_id = Column(String(120), nullable=True, index=True)
+    billing_invoice_id  = Column(DB_UUID, ForeignKey("billing_invoices.id", ondelete="SET NULL"), nullable=True)
+    payload_json        = Column(Text, nullable=False)
+    status              = Column(String(30), nullable=False, default="RECEIVED")  # RECEIVED | PROCESSED | IGNORED | FAILED
+    error_message       = Column(Text, nullable=True)
+    processed_at        = Column(DateTime(timezone=True), nullable=True)
+    created_at          = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+    __table_args__ = (
+        Index("ix_webhook_events_business_id", "business_id"),
+    )
+
+
+class HttpIdempotencyRecord(Base):
+    """
+    Fallback persistente no Postgres/SQLite para optional_idempotency() (header Idempotency-Key)
+    e deduplicação de disparos OrBrick quando o Redis não estiver disponível.
+    """
+    __tablename__ = "http_idempotency_keys"
+
+    id              = Column(DB_UUID, primary_key=True, default=lambda: str(uuid.uuid4()))
+    business_id     = Column(DB_UUID, ForeignKey("businesses.id", ondelete="CASCADE"), nullable=True)
+    scope_key       = Column(String(255), nullable=False, unique=True, index=True)
+    idempotency_key = Column(String(160), nullable=False)
+    method          = Column(String(16), nullable=False, default="POST")
+    path            = Column(String(255), nullable=False, default="")
+    request_hash    = Column(String(64), nullable=False, default="")
+    status_code     = Column(Integer, nullable=False, default=200)
+    response_json   = Column(Text, nullable=True)
+    expires_at      = Column(DateTime(timezone=True), nullable=False)
+    created_at      = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+    __table_args__ = (
+        Index("ix_http_idempotency_keys_expires_at", "expires_at"),
     )

@@ -8,6 +8,7 @@ import {
     Smartphone, Filter
 } from 'lucide-react';
 import { billingApi, type BillingInvoice, type BillingStats } from '@/lib/api';
+import { useIdempotentKey } from '@/hooks/useIdempotentKey';
 
 const fmtCurrency = (val: number | string) =>
     new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(val));
@@ -33,6 +34,7 @@ export default function BillingPage() {
     const [formError, setFormError] = useState('');
     const [selectedIds, setSelectedIds] = useState<string[]>([]);
     const [batchSettling, setBatchSettling] = useState(false);
+    const createInvoiceIdem = useIdempotentKey('billing-create');
 
     // New Invoice Form
     const [form, setForm] = useState({
@@ -71,7 +73,17 @@ export default function BillingPage() {
         setSubmitting(true);
         setFormError('');
         try {
-            await billingApi.create({
+            await createInvoiceIdem.executeIdempotent((idemKey) =>
+                billingApi.create(
+                    {
+                        ...form,
+                        amount: parseFloat(form.amount),
+                        due_date: new Date(form.due_date).toISOString(),
+                    },
+                    idemKey
+                )
+            );
+            void ({
                 ...form,
                 amount: parseFloat(form.amount),
                 due_date: new Date(form.due_date).toISOString(),

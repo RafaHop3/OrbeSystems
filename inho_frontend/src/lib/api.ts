@@ -479,8 +479,9 @@ export const billingApi = {
   list: (statusFilter?: string) =>
     apiFetch<BillingInvoice[]>(`/api/v1/billing/${statusFilter ? `?status_filter=${statusFilter}` : ''}`),
 
-  create: (payload: BillingInvoiceCreate) =>
+  create: (payload: BillingInvoiceCreate, idempotencyKey?: string) =>
     apiFetch<BillingInvoice>('/api/v1/billing/', {
+      headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
       method: 'POST',
       body: JSON.stringify(payload),
     }),
@@ -2206,4 +2207,219 @@ export const rechargesApi = {
     const blob = new Blob([await res.text()], { type: 'text/html;charset=utf-8' });
     window.open(URL.createObjectURL(blob), '_blank', 'noopener');
   },
+};
+
+
+// ── Onda 2: Automação Fiscal (NFS-e Nacional), PIX/Boleto Asaas, OFX & Wizard 3 Passos ──
+
+export interface FiscalBankingStatusOut {
+  business_id: string;
+  business_name: string;
+  cnpj?: string | null;
+  municipal_registration?: string | null;
+  ibge_municipality_code?: string | null;
+  nfse_dps_serie: string;
+  nfse_next_dps_number: number;
+  nfse_service_code: string;
+  nfse_auto_issue: boolean;
+  default_bank_code?: string | null;
+  fiscal_onboarding_completed: boolean;
+  step1_fiscal: {
+    has_certificate_pfx: boolean;
+    cert_subject?: string | null;
+    cert_expires_at?: string | null;
+    nfse_environment: string;
+    tax_regime: string;
+    c_tributacao_municipio?: string | null;
+    address: {
+      codigo_municipio?: string;
+      cep?: string;
+      uf?: string;
+      bairro?: string;
+      logradouro?: string;
+      numero?: string;
+      complemento?: string;
+    };
+  };
+  step2_asaas: {
+    tenant_key_configured: boolean;
+    platform_key_available: boolean;
+    effective_ready: boolean;
+    webhook_url: string;
+  };
+  step3_bank_ofx: {
+    default_bank_code?: string | null;
+    statements_imported_count: number;
+  };
+  metrics: {
+    nfse_issued_count: number;
+    ofx_statements_count: number;
+  };
+}
+
+export interface WizardStep1FiscalInput {
+  cnpj?: string;
+  municipal_registration?: string;
+  ibge_municipality_code?: string;
+  nfse_dps_serie?: string;
+  nfse_service_code?: string;
+  c_tributacao_municipio?: string;
+  tax_regime?: string;
+  op_simp_nac?: number;
+  aliquota_simples?: number;
+  nfse_environment?: string;
+  nfse_auto_issue?: boolean;
+  cep?: string;
+  uf?: string;
+  bairro?: string;
+  logradouro?: string;
+  numero?: string;
+  complemento?: string;
+  pfx_base64?: string;
+  pfx_password?: string;
+}
+
+export interface WizardStep2AsaasInput {
+  use_platform_gateway?: boolean;
+  asaas_api_key?: string;
+  asaas_webhook_secret?: string;
+  verify_online?: boolean;
+}
+
+export interface WizardStep3BankInput {
+  default_bank_code: string;
+  complete_onboarding?: boolean;
+}
+
+export interface OfxStatementItem {
+  id: string;
+  bank_code: string;
+  account_ref?: string | null;
+  source_format: string;
+  fitid: string;
+  posted_at?: string | null;
+  amount: number;
+  tx_type: 'CREDIT' | 'DEBIT';
+  memo?: string | null;
+  reconciled: boolean;
+  matched_invoice_id?: string | null;
+}
+
+export interface NFSeEmissionItem {
+  id: string;
+  billing_invoice_id: string;
+  dps_serie: string;
+  dps_number: number;
+  dps_id?: string | null;
+  nfse_number?: string | null;
+  chave_acesso?: string | null;
+  ambiente: string;
+  status: string;
+  has_xml: boolean;
+  has_danfse: boolean;
+  orbrick_dispatched: boolean;
+  error_code?: string | null;
+  error_message?: string | null;
+  issued_at?: string | null;
+}
+
+export const fiscalBankingApi = {
+  getStatus: () => apiFetch<FiscalBankingStatusOut>('/api/v1/fiscal-banking/status'),
+
+  saveStep1Fiscal: (payload: WizardStep1FiscalInput, idempotencyKey?: string) =>
+    apiFetch<{
+      status: string;
+      step: number;
+      has_certificate_pfx: boolean;
+      cert_subject?: string | null;
+      cert_expires_at?: string | null;
+      nfse_environment: string;
+    }>('/api/v1/fiscal-banking/wizard/step1-fiscal', {
+      method: 'POST',
+      headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
+      body: JSON.stringify(payload),
+    }),
+
+  saveStep2Asaas: (payload: WizardStep2AsaasInput, idempotencyKey?: string) =>
+    apiFetch<{
+      status: string;
+      step: number;
+      effective_ready: boolean;
+      webhook_url: string;
+      account_info?: { commercial_name?: string; cpf_cnpj?: string; email?: string } | null;
+    }>('/api/v1/fiscal-banking/wizard/step2-asaas', {
+      method: 'POST',
+      headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
+      body: JSON.stringify(payload),
+    }),
+
+  saveStep3Bank: (payload: WizardStep3BankInput, idempotencyKey?: string) =>
+    apiFetch<{
+      status: string;
+      step: number;
+      default_bank_code: string;
+      fiscal_onboarding_completed: boolean;
+    }>('/api/v1/fiscal-banking/wizard/step3-bank', {
+      method: 'POST',
+      headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
+      body: JSON.stringify(payload),
+    }),
+
+  importOfxOrCsv: (
+    payload: {
+      filename: string;
+      content_base64?: string;
+      content_text?: string;
+      bank_code?: string;
+      auto_reconcile?: boolean;
+    },
+    idempotencyKey?: string
+  ) =>
+    apiFetch<{
+      source_format: string;
+      bank_code: string;
+      total_parsed: number;
+      imported_count: number;
+      skipped_duplicates: number;
+      reconciled_invoices_count: number;
+      reconciled_invoice_ids: string[];
+    }>('/api/v1/fiscal-banking/ofx/import', {
+      method: 'POST',
+      headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
+      body: JSON.stringify(payload),
+    }),
+
+  listStatements: (limit = 50) =>
+    apiFetch<OfxStatementItem[]>(`/api/v1/fiscal-banking/ofx/statements?limit=${limit}`),
+
+  generateAsaasCharge: (invoiceId: string, idempotencyKey?: string) =>
+    apiFetch<{
+      idempotent_replay: boolean;
+      external_payment_id: string;
+      billing_type?: string;
+      pix_code?: string | null;
+      pix_qr_url?: string | null;
+      invoice_url?: string | null;
+    }>(`/api/v1/fiscal-banking/asaas/charge/${encodeURIComponent(invoiceId)}`, {
+      method: 'POST',
+      headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
+    }),
+
+  emitNfse: (invoiceId: string, idempotencyKey?: string) =>
+    apiFetch<{
+      status: string;
+      idempotent_replay: boolean;
+      emission_id: string;
+      billing_invoice_id: string;
+      dps_serie: string;
+      dps_number: number;
+      nfse_number?: string | null;
+      chave_acesso?: string | null;
+      orbrick_dispatched: boolean;
+    }>(`/api/v1/fiscal-banking/nfse/emit/${encodeURIComponent(invoiceId)}`, {
+      method: 'POST',
+      headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
+    }),
+
+  listNfseEmissions: () => apiFetch<NFSeEmissionItem[]>('/api/v1/fiscal-banking/nfse/emissions'),
 };

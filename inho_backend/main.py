@@ -17,7 +17,7 @@ from keep_alive import start_keep_alive, stop_keep_alive
 from routers import (
     auth, users, audit, contracts, sales_orders, pdv, admin, pco, businesses, billing, ghost_engine, crm
 )
-from routers import cooperados, categories, notes, recurrences, accounting, reports, settings as settings_router, open_finance, terminal, copilot, orbejobs, turismo, recharges
+from routers import cooperados, categories, notes, recurrences, accounting, reports, settings as settings_router, open_finance, terminal, copilot, orbejobs, turismo, recharges, tech_services, fiscal_banking
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(name)s | %(message)s")
 logger = logging.getLogger("inho")
@@ -127,6 +127,15 @@ async def lifespan(app: FastAPI):
         "CREATE INDEX IF NOT EXISTS ix_cbm_customer_profiles_contact_id ON inho.cbm_customer_profiles USING btree (contact_id)",
         "CREATE INDEX IF NOT EXISTS ix_pco_surveys_business_id ON inho.pco_surveys USING btree (business_id)",
         "CREATE INDEX IF NOT EXISTS ix_pco_responses_respondent_id ON inho.pco_responses USING btree (respondent_id)",
+        "ALTER TABLE inho.businesses ADD COLUMN IF NOT EXISTS ibge_municipality_code VARCHAR(10)",
+        "ALTER TABLE inho.businesses ADD COLUMN IF NOT EXISTS nfse_dps_serie VARCHAR(10) NOT NULL DEFAULT '900'",
+        "ALTER TABLE inho.businesses ADD COLUMN IF NOT EXISTS nfse_next_dps_number INTEGER NOT NULL DEFAULT 1",
+        "ALTER TABLE inho.businesses ADD COLUMN IF NOT EXISTS nfse_service_code VARCHAR(20) NOT NULL DEFAULT '010501'",
+        "ALTER TABLE inho.businesses ADD COLUMN IF NOT EXISTS nfse_auto_issue BOOLEAN NOT NULL DEFAULT TRUE",
+        "ALTER TABLE inho.businesses ADD COLUMN IF NOT EXISTS default_bank_code VARCHAR(20)",
+        "ALTER TABLE inho.businesses ADD COLUMN IF NOT EXISTS fiscal_onboarding_completed BOOLEAN NOT NULL DEFAULT FALSE",
+        "ALTER TABLE inho.billing_invoices ADD COLUMN IF NOT EXISTS external_payment_id VARCHAR(120)",
+        "ALTER TABLE inho.billing_invoices ADD COLUMN IF NOT EXISTS external_invoice_url TEXT",
     ]
     if not is_sqlite:
         startup_stmts.extend([
@@ -453,6 +462,27 @@ app.include_router(copilot.router)
 app.include_router(orbejobs.router)
 app.include_router(turismo.router, prefix="/api/v1")
 app.include_router(recharges.router)   # /api/v1/recharges
+app.include_router(tech_services.router)  # /api/v1/tech-services
+app.include_router(fiscal_banking.router, prefix="/api/v1/fiscal-banking", tags=["Onda 2: Fiscal, Asaas & OFX"])
+
+@app.post("/api/v1/webhooks/asaas", tags=["Banking Webhooks"])
+async def asaas_webhook_entry(
+    request: Request,
+    db = Depends(auth.get_db),
+):
+    from fastapi import HTTPException as _HTTPExc
+    from services.payment_gateway_service import process_asaas_webhook
+
+    try:
+        raw_payload = await request.json()
+    except Exception:
+        raise _HTTPExc(status_code=400, detail="Payload JSON malformado no webhook Asaas.")
+    return await process_asaas_webhook(
+        db,
+        raw_payload=raw_payload,
+        asaas_access_token=request.headers.get("asaas-access-token"),
+        auto_emit_nfse=True,
+    )
 
 @app.post("/api/v1/webhooks/banking/{provider}", tags=["Banking Webhooks"])
 async def banking_webhook_entry(

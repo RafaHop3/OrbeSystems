@@ -12,6 +12,7 @@ from db.session import get_db
 from models.models import User, Business, BillingInvoice, BillingStatus, PaymentMethod, AuditAction
 from services.audit import write_audit
 from core.deps import get_current_user
+from core.idempotency import IdempotencyContext, optional_idempotency
 from schemas.billing_schemas import (
     BillingInvoiceCreate, BillingInvoiceOut, BillingInvoiceStatusUpdate,
     BillingNotificationOut, BillingStatsOut, BulkInvoiceAction, PartialSettle,
@@ -49,11 +50,19 @@ def _clone_biz(b: Business) -> Business:
         cooperativa_module_enabled=bool(getattr(b, "cooperativa_module_enabled", False)),
         turismo_module_enabled=bool(getattr(b, "turismo_module_enabled", False)),
         pdv_terminal_enabled=True if getattr(b, "pdv_terminal_enabled", True) is None else bool(getattr(b, "pdv_terminal_enabled", True)),
+        tech_services_module_enabled=bool(getattr(b, "tech_services_module_enabled", False)),
         monthly_ai_quota=int(getattr(b, "monthly_ai_quota", 500) or 500),
         monthly_ai_used=int(getattr(b, "monthly_ai_used", 0) or 0),
         ai_tier_profile=getattr(b, "ai_tier_profile", "TUTORA_FREE") or "TUTORA_FREE",
         subscription_status=getattr(b, "subscription_status", "active") or "active",
         entitlements_customized=bool(getattr(b, "entitlements_customized", False)),
+        ibge_municipality_code=getattr(b, "ibge_municipality_code", None),
+        nfse_dps_serie=getattr(b, "nfse_dps_serie", "900") or "900",
+        nfse_next_dps_number=int(getattr(b, "nfse_next_dps_number", 1) or 1),
+        nfse_service_code=getattr(b, "nfse_service_code", "010501") or "010501",
+        nfse_auto_issue=True if getattr(b, "nfse_auto_issue", True) is None else bool(getattr(b, "nfse_auto_issue", True)),
+        default_bank_code=getattr(b, "default_bank_code", None),
+        fiscal_onboarding_completed=bool(getattr(b, "fiscal_onboarding_completed", False)),
         created_at=getattr(b, "created_at", None),
     )
 
@@ -191,9 +200,12 @@ async def list_invoices(
 @router.post("/", response_model=BillingInvoiceOut, status_code=status.HTTP_201_CREATED)
 async def create_invoice(
     payload: BillingInvoiceCreate,
+    idem: IdempotencyContext = Depends(optional_idempotency),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
+    if idem.is_replay:
+        return idem.replay_response()
     from models.models import InvoiceType
     from routers.accounting import ensure_period_not_closed
     business = await _get_user_business(db, current_user)
@@ -267,6 +279,22 @@ async def create_invoice(
     except Exception as e:
         await db.rollback()
         raise HTTPException(status_code=500, detail=f"Database Insertion Error: {str(e)}")
+
+    # Onda 2: Se a empresa tiver credencial Asaas ativa e CPF/CNPJ válido (11/14 dígitos), emite PIX/Boleto real no Asaas
+    try:
+        import re as _re_doc
+        from services.payment_gateway_service import create_asaas_charge_for_invoice, resolve_asaas_api_key
+        _doc_digits = _re_doc.sub(r"\D", "", invoice.customer_doc or "")
+        _asaas_key = await resolve_asaas_api_key(db, str(business.id))
+        if _asaas_key and len(_doc_digits) in (11, 14):
+            await create_asaas_charge_for_invoice(db, invoice, api_key=_asaas_key)
+            await db.commit()
+            await db.refresh(invoice)
+    except Exception as _asaas_exc:
+        import logging as _lg
+        _lg.getLogger("inho.asaas").warning(f"[Billing->Asaas] Contingência PIX local mantida: {_asaas_exc}")
+
+    await idem.store(BillingInvoiceOut.model_validate(invoice), status_code=201, business_id=str(business.id))
 
     # Immutable Audit Log Registration
     await write_audit(
@@ -1802,3 +1830,25 @@ async def stripe_billing_webhook(
         except Exception:
             pass
         raise HTTPException(status_code=500, detail=f"Erro interno no processamento do webhook Stripe: {str(exc)}")
+
+
+
+@router.post("/webhook/asaas", response_model=dict, status_code=status.HTTP_200_OK)
+async def asaas_billing_webhook_mirror(
+    request: Request,
+    asaas_access_token: Optional[str] = Header(None, alias="asaas-access-token"),
+    db: AsyncSession = Depends(get_db),
+):
+    """Espelho do Webhook Asaas em POST /api/v1/billing/webhook/asaas."""
+    from services.payment_gateway_service import process_asaas_webhook
+
+    try:
+        raw_payload = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Payload JSON malformado no webhook Asaas.")
+    return await process_asaas_webhook(
+        db,
+        raw_payload=raw_payload,
+        asaas_access_token=asaas_access_token,
+        auto_emit_nfse=True,
+    )

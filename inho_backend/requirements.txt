@@ -39,3 +39,5 @@ aiosqlite==0.20.0
 python-dateutil
 stripe>=9.0.0
 dnspython>=2.6.0
+pynfse-nacional==0.9.5
+redis>=5.0.0

@@ -3,12 +3,14 @@
 import { useEffect, useState } from 'react';
 import { Receipt, Plus, Send, CheckCircle2, Copy, Loader2, X } from 'lucide-react';
 import { billingApi, BillingInvoice } from '@/lib/api';
+import { useIdempotentKey } from '@/hooks/useIdempotentKey';
 
 export default function BoletosPage() {
   const [invoices, setInvoices] = useState<BillingInvoice[]>([]);
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const emitBoletoIdem = useIdempotentKey('boleto-create');
   const [form, setForm] = useState({
     customer_name: '',
     customer_doc: '',
@@ -39,7 +41,7 @@ export default function BoletosPage() {
     e.preventDefault();
     setSubmitting(true);
     try {
-      await billingApi.create({
+      const _boletoPayload = ({
         customer_name: form.customer_name,
         customer_doc: form.customer_doc || undefined,
         customer_phone: form.customer_phone || undefined,
@@ -48,6 +50,7 @@ export default function BoletosPage() {
         description: form.description || 'Emissão de Boleto Registrado / PIX Híbrido',
         payment_method: form.payment_method,
       });
+      await emitBoletoIdem.executeIdempotent((idemKey) => billingApi.create(_boletoPayload, idemKey));
       setIsModalOpen(false);
       setForm({
         customer_name: '',

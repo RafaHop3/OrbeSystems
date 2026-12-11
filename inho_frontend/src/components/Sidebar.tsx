@@ -390,6 +390,7 @@ export default function Sidebar({ mobileOpen = false, setMobileOpen = () => {} }
 
                       { label: 'HISTÓRICO DE AUDITORIA', href: '/dashboard/audit', icon: ShieldCheck },
                       { label: 'EQUIPE & ACESSOS', href: '/dashboard/users', icon: Users },
+                      { label: 'FISCAL, PIX & BANCOS (3 PASSOS)', href: '/dashboard/configuracoes/fiscal-bancario', icon: FileCheck },
                       { label: 'CONFIGURAÇÕES DA EMPRESA', href: '/dashboard/settings', icon: Settings },
                     ]
                   : []),

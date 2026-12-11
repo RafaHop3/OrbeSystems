@@ -62,6 +62,8 @@ class BillingInvoiceOut(BaseModel):
     last_notification_sent_at: Optional[datetime]
     viewed_at: Optional[datetime]
     remaining_balance: Optional[Decimal]
+    external_payment_id: Optional[str] = None
+    external_invoice_url: Optional[str] = None
     created_by_name: Optional[str] = None
     updated_by_name: Optional[str] = None
     created_at: datetime
