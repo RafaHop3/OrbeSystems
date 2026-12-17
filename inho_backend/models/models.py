@@ -94,8 +94,16 @@ class User(Base):
 
     @property
     def full_name(self) -> str:
-        if getattr(self, "full_name_db", None):
-            return self.full_name_db
+        raw = getattr(self, "full_name_db", None)
+        if raw:
+            s = str(raw).strip()
+            n = len(s)
+            if n >= 6 and n % 2 == 0 and s[: n // 2].strip() == s[n // 2 :].strip():
+                return s[: n // 2].strip()
+            parts = s.split()
+            if len(parts) >= 4 and len(parts) % 2 == 0 and parts[: len(parts) // 2] == parts[len(parts) // 2 :]:
+                return " ".join(parts[: len(parts) // 2])
+            return s
         if getattr(self, "email", None):
             return self.email.split("@")[0].replace(".", " ").title()
         return "Administrador INHO"
@@ -149,6 +157,7 @@ class Business(Base):
     turismo_module_enabled = Column(Boolean, nullable=False, default=False, server_default=("0" if _IS_SQLITE else "false"))
     pdv_terminal_enabled = Column(Boolean, nullable=False, default=True, server_default=("1" if _IS_SQLITE else "true"))
     tech_services_module_enabled = Column(Boolean, nullable=False, default=False, server_default=("0" if _IS_SQLITE else "false"))
+    infinitepay_module_enabled = Column(Boolean, nullable=False, default=False, server_default=("0" if _IS_SQLITE else "false"))
     monthly_ai_quota = Column(Integer, nullable=False, default=500, server_default="500")
     monthly_ai_used = Column(Integer, nullable=False, default=0, server_default="0")
     ai_tier_profile = Column(String(30), nullable=False, default="TUTORA_FREE", server_default="TUTORA_FREE")
@@ -702,6 +711,8 @@ class BillingInvoice(Base):
     remaining_balance        = Column(Numeric(precision=20, scale=8), nullable=True)  # baixa parcial
     external_payment_id      = Column(String(120), nullable=True)  # ex: pay_... (Asaas)
     external_invoice_url     = Column(Text, nullable=True)         # URL boleto/fatura Asaas
+    gateway_provider         = Column(String(30), nullable=True)
+    transaction_nsu          = Column(String(120), nullable=True, index=True)
 
     # Disparos de WhatsApp Anti-Duplicidade (Régua de Cobrança)
     reminder_before_sent_at = Column(DateTime(timezone=True), nullable=True) # Ex: D-3
@@ -1169,6 +1180,8 @@ class CBMCustomerProfile(Base):
     encrypted_behavioral_notes   = Column(Text, nullable=True)  # MultiFernet AES-256 at rest
     predicted_next_purchase_date = Column(DateTime(timezone=True), nullable=True)
     opt_in_campaigns             = Column(Boolean, default=True, nullable=False)
+    entity_type                  = Column(String(30), nullable=False, default="CONTACT", server_default="CONTACT")
+    top_reasons_json             = Column(Text, nullable=True, default="[]")
     updated_at                   = Column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
@@ -1925,3 +1938,139 @@ class HttpIdempotencyRecord(Base):
     __table_args__ = (
         Index("ix_http_idempotency_keys_expires_at", "expires_at"),
     )
+
+
+class TenantPaymentProvider(Base):
+    """Credenciais BYOA por gateway (ASAAS / INFINITEPAY), isoladas por tenant (RLS v2 + MultiFernet)."""
+    __tablename__ = "tenant_payment_providers"
+
+    id                       = Column(DB_UUID, primary_key=True, default=lambda: str(uuid.uuid4()))
+    business_id              = Column(DB_UUID, ForeignKey("businesses.id", ondelete="CASCADE"), nullable=False)
+    provider                 = Column(String(30), nullable=False)  # ASAAS | INFINITEPAY
+    handle                   = Column(String(120), nullable=True)  # InfiniteTag (sem $)
+    api_key_encrypted        = Column(Text, nullable=True)         # MultiFernet (inchk_... ou $aact_...)
+    webhook_secret_encrypted = Column(Text, nullable=True)         # MultiFernet
+    environment              = Column(String(20), nullable=False, default="production", server_default="production")
+    is_enabled               = Column(Boolean, nullable=False, default=True, server_default=("1" if _IS_SQLITE else "true"))
+    is_default_pix           = Column(Boolean, nullable=False, default=False, server_default=("0" if _IS_SQLITE else "false"))
+    is_default_card          = Column(Boolean, nullable=False, default=False, server_default=("0" if _IS_SQLITE else "false"))
+    account_status           = Column(String(60), nullable=True)
+    metadata_json            = Column(Text, nullable=True)
+    last_verified_at         = Column(DateTime(timezone=True), nullable=True)
+    created_at               = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    updated_at               = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("business_id", "provider", name="uq_tenant_payment_providers_biz_provider"),
+        Index("ix_tenant_payment_providers_business_id", "business_id"),
+    )
+
+class PredictEvent(Base):
+    """Telemetria determinística de sinais do OrBrick Predict (reason_code, atraso, retenção)."""
+    __tablename__ = "predict_events"
+
+    id          = Column(DB_UUID, primary_key=True, default=lambda: str(uuid.uuid4()))
+    business_id = Column(DB_UUID, ForeignKey("businesses.id", ondelete="CASCADE"), nullable=False)
+    entity_type = Column(String(30), nullable=False, default="COOPERADO")  # COOPERADO | CONTRACT | INVOICE | CONTACT
+    entity_id   = Column(String(64), nullable=False)
+    event_kind  = Column(String(50), nullable=False)                       # OVERDUE | INACTIVITY | CHURN_SIGNAL | SETTLED_DELAY
+    reason_code = Column(String(60), nullable=False)                       # ATRASO_RECORRENTE | INATIVIDADE_60D | ...
+    weight      = Column(Numeric(precision=6, scale=2), nullable=False, default=1.0)
+    detail_json = Column(Text, nullable=True)
+    occurred_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+    __table_args__ = (Index("ix_predict_events_biz_occurred", "business_id", "occurred_at"),)
+
+
+class PredictTenantConfig(Base):
+    """Configuração por tenant do OrBrick Predict (pesos, vertical piloto e limiares)."""
+    __tablename__ = "predict_tenant_config"
+
+    id                      = Column(DB_UUID, primary_key=True, default=lambda: str(uuid.uuid4()))
+    business_id             = Column(DB_UUID, ForeignKey("businesses.id", ondelete="CASCADE"), nullable=False, unique=True)
+    focus_area              = Column(String(40), nullable=False, default="RETENCAO_E_CAIXA", server_default="RETENCAO_E_CAIXA")
+    inactivity_warn_days    = Column(Integer, nullable=False, default=45, server_default="45")
+    high_risk_threshold     = Column(Integer, nullable=False, default=55, server_default="55")
+    critical_risk_threshold = Column(Integer, nullable=False, default=75, server_default="75")
+    updated_at              = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), nullable=False)
+
+    __table_args__ = (Index("ix_predict_tenant_config_business_id", "business_id"),)
+
+
+class PredictForecast(Base):
+    """Projeções determinísticas 30/60/90d (caixa ponderado por risco, retenção e top 3 motivos)."""
+    __tablename__ = "predict_forecasts"
+
+    id                        = Column(DB_UUID, primary_key=True, default=lambda: str(uuid.uuid4()))
+    business_id               = Column(DB_UUID, ForeignKey("businesses.id", ondelete="CASCADE"), nullable=False)
+    horizon_days              = Column(Integer, nullable=False)  # 30 | 60 | 90
+    traffic_light             = Column(String(16), nullable=False, default="GREEN")  # GREEN | AMBER | RED
+    expected_inflow_cents     = Column(Integer, nullable=False, default=0)
+    risk_adjusted_inflow_cents = Column(Integer, nullable=False, default=0)
+    expected_outflow_cents    = Column(Integer, nullable=False, default=0)
+    net_projected_cents       = Column(Integer, nullable=False, default=0)
+    at_risk_entities_count    = Column(Integer, nullable=False, default=0)
+    top_reasons_json          = Column(Text, nullable=False, default="[]")
+    computed_at               = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("business_id", "horizon_days", name="uq_predict_forecasts_biz_horizon"),
+        Index("ix_predict_forecasts_business_id", "business_id"),
+    )
+
+
+class PredictRun(Base):
+    """Histórico de execuções batch do runner CPU-only (1 business_id por vez)."""
+    __tablename__ = "predict_runs"
+
+    id               = Column(DB_UUID, primary_key=True, default=lambda: str(uuid.uuid4()))
+    business_id      = Column(DB_UUID, ForeignKey("businesses.id", ondelete="CASCADE"), nullable=False)
+    status           = Column(String(20), nullable=False, default="COMPLETED")
+    entities_scored  = Column(Integer, nullable=False, default=0)
+    events_recorded  = Column(Integer, nullable=False, default=0)
+    duration_ms      = Column(Integer, nullable=False, default=0)
+    summary_json     = Column(Text, nullable=True)
+    started_at       = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    finished_at      = Column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (Index("ix_predict_runs_business_id", "business_id"),)
+
+class ManagedApiCredential(Base):
+    """Cofre Multi-Tenant de Chaves Gerenciadas com Envelope Encryption AES-256-GCM (Manual 59 — Escopo v1 Interno)."""
+    __tablename__ = "managed_api_credentials"
+
+    id                      = Column(DB_UUID, primary_key=True, default=lambda: str(uuid.uuid4()))
+    business_id             = Column(DB_UUID, ForeignKey("businesses.id", ondelete="CASCADE"), nullable=False)
+    provider                = Column(String(40), nullable=False)        # GEMINI | GROQ | OPENROUTER | ASAAS
+    slot_label              = Column(String(80), nullable=False, default="primary")
+    wrapped_dek             = Column(Text, nullable=False)              # DEK 32B envolvida pela KEK MultiFernet
+    nonce_b64               = Column(String(48), nullable=False)        # Nonce 96-bit AES-GCM
+    ciphertext_b64          = Column(Text, nullable=False)              # Segredo cifrado c/ AES-256-GCM + AAD
+    key_fingerprint         = Column(String(24), nullable=False)        # SHA-256 truncado (zero plaintext)
+    terms_accepted_version  = Column(String(30), nullable=False)
+    terms_accepted_at       = Column(DateTime(timezone.utc) if False else DateTime(timezone=True), nullable=False)
+    kill_switch_paused      = Column(Boolean, nullable=False, default=False, server_default=("0" if _IS_SQLITE else "false"))
+    pipeline_stage          = Column(String(30), nullable=False, default="VERIFIED")  # CREATED | SYNCED | VERIFIED | REVOKED
+    rotation_generation     = Column(Integer, nullable=False, default=1, server_default="1")
+    last_rotated_at         = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    created_at              = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("business_id", "provider", "slot_label", name="uq_managed_api_cred_biz_prov_slot"),
+        Index("ix_managed_api_credentials_business_id", "business_id"),
+    )
+
+
+class KeyRotationOtp(Base):
+    """Desafio OTP de e-mail de uso único para autorizar rotações críticas (TOTP + OTP e-mail)."""
+    __tablename__ = "key_rotation_otps"
+
+    id          = Column(DB_UUID, primary_key=True, default=lambda: str(uuid.uuid4()))
+    business_id = Column(DB_UUID, ForeignKey("businesses.id", ondelete="CASCADE"), nullable=False)
+    user_id     = Column(DB_UUID, ForeignKey(_PUBLIC_USERS_FK, ondelete="CASCADE"), nullable=False)
+    otp_hash    = Column(String(64), nullable=False)
+    expires_at  = Column(DateTime(timezone=True), nullable=False)
+    consumed_at = Column(DateTime(timezone=True), nullable=True)
+    created_at  = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+    __table_args__ = (Index("ix_key_rotation_otps_business_id", "business_id"),)

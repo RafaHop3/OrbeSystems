@@ -41,6 +41,32 @@ export interface UserMe {
   is_verified: boolean;
   created_at?: string;
   updated_at?: string;
+  business_id?: string | null;
+  business_name?: string | null;
+  plan_tier?: string | null;
+  vertical_type?: string | null;
+  cooperativa_module_enabled?: boolean;
+  turismo_module_enabled?: boolean;
+  tech_services_module_enabled?: boolean;
+  cbm_predictive_enabled?: boolean;
+  infinitepay_module_enabled?: boolean;
+}
+
+export function sanitizeDisplayName(name?: string | null): string {
+  if (!name) return '';
+  const s = String(name).trim();
+  const n = s.length;
+  if (n >= 6 && n % 2 === 0 && s.slice(0, n / 2).trim() === s.slice(n / 2).trim()) {
+    return s.slice(0, n / 2).trim();
+  }
+  const parts = s.split(/\s+/);
+  if (parts.length >= 4 && parts.length % 2 === 0) {
+    const half = parts.length / 2;
+    if (parts.slice(0, half).join(' ') === parts.slice(half).join(' ')) {
+      return parts.slice(0, half).join(' ');
+    }
+  }
+  return s;
 }
 
 export interface RegisterPayload {
@@ -436,6 +462,10 @@ export interface BillingInvoice {
   status: 'PENDING' | 'PAID' | 'OVERDUE' | 'CANCELLED';
   pix_code?: string;
   pix_qr_url?: string;
+  external_payment_id?: string | null;
+  external_invoice_url?: string | null;
+  gateway_provider?: string | null;
+  transaction_nsu?: string | null;
   payment_method: 'PIX' | 'BOLETO' | 'CREDIT_CARD' | 'CASH';
   description?: string;
   notification_count: number;
@@ -589,6 +619,35 @@ export function resolveBankNameByCode(code?: string): string {
   const clean = code.trim().padStart(3, '0');
   const found = BRAZILIAN_BANKS_CATALOG.find((b) => b.code === clean || b.code === code.trim());
   return found ? found.name : '';
+}
+
+export function resolveBankCodeByName(name?: string): string {
+  if (!name) return '';
+  const norm = name
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  if (!norm) return '';
+  const exact = BRAZILIAN_BANKS_CATALOG.find(
+    (b) =>
+      b.name
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '') === norm
+  );
+  if (exact) return exact.code;
+  if (norm.length >= 4) {
+    const partial = BRAZILIAN_BANKS_CATALOG.find((b) => {
+      const bn = b.name
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+      return bn.includes(norm) || norm.includes(bn);
+    });
+    if (partial) return partial.code;
+  }
+  return '';
 }
 export const IDENTITY_ISSUER_OPTIONS = [
   'SSP/RS',
@@ -2422,4 +2481,165 @@ export const fiscalBankingApi = {
     }),
 
   listNfseEmissions: () => apiFetch<NFSeEmissionItem[]>('/api/v1/fiscal-banking/nfse/emissions'),
+};
+
+// ── INHO Tech & Serviços B2B (Manual 53) ─────────────────────────────
+export interface ServiceContract {
+  id: string;
+  client_name: string;
+  client_document?: string | null;
+  contact_name?: string | null;
+  contact_phone?: string | null;
+  contact_email?: string | null;
+  service_plan_name: string;
+  mrr_cents: number;
+  mrr_brl: number;
+  setup_fee_cents: number;
+  billing_day: number;
+  status: string;
+  readjustment_index: string;
+  next_readjustment_date?: string | null;
+  planned_mrr_cents?: number | null;
+  planned_mrr_brl?: number | null;
+  start_date?: string | null;
+  notes?: string | null;
+  linked_client_node?: { name: string; plan_tier: string; subscription_status: string } | null;
+}
+
+export interface ServiceProject {
+  id: string;
+  contract_id: string;
+  client_name: string;
+  project_name: string;
+  environment_type: string;
+  production_url?: string | null;
+  repo_or_stack?: string | null;
+  stage: string;
+  checklist: Array<{ id: string; label: string; done: boolean }>;
+  checklist_done: number;
+  checklist_total: number;
+  progress_pct: number;
+  domain_expires_at?: string | null;
+  ssl_expires_at?: string | null;
+  cert_a1_expires_at?: string | null;
+  technical_notes?: string | null;
+}
+
+export interface ServiceTicket {
+  id: string;
+  contract_id: string;
+  client_name: string;
+  project_id?: string | null;
+  protocol: string;
+  title: string;
+  description?: string | null;
+  category: string;
+  priority: string;
+  status: string;
+  sla_hours: number;
+  sla_due_at: string;
+  sla_breached: boolean;
+  sla_remaining_hours: number;
+  resolution_notes?: string | null;
+  assigned_to_name?: string | null;
+}
+
+export interface TechServicesMetrics {
+  business_name: string;
+  contracts_summary: { active_count: number; trial_count: number; past_due_count: number; paused_or_canceled_count: number; total_count: number };
+  financial: { mrr_brl: number; arr_projected_brl: number; planned_next_mrr_brl: number; overdue_brl: number; delinquency_rate_pct: number };
+  client_goal: { target: number; current: number; progress_pct: number };
+  mei_thermometer: {
+    annual_ceiling_brl: number; ytd_recognized_brl: number; projected_annual_brl: number; headroom_brl: number;
+    usage_pct: number; alert_level: 'SAFE_GREEN' | 'WARNING_AMBER' | 'CRITICAL_RED'; alert_message: string;
+  };
+  sla_overview: { total_tickets: number; open_tickets: number; breached_sla_count: number; within_sla_pct: number };
+  expiring_assets: Array<{ kind: string; label: string; client_name?: string; days_left: number; expires_at?: string; level?: string }>;
+}
+
+export const techServicesApi = {
+  metrics: () => apiFetch<TechServicesMetrics>('/api/v1/tech-services/metrics'),
+  listContracts: () => apiFetch<ServiceContract[]>('/api/v1/tech-services/contracts'),
+  createContract: (payload: Record<string, unknown>, idempotencyKey?: string) =>
+    apiFetch<ServiceContract>('/api/v1/tech-services/contracts', {
+      method: 'POST',
+      headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
+      body: JSON.stringify(payload),
+    }),
+  updateContract: (id: string, payload: Record<string, unknown>) =>
+    apiFetch<ServiceContract>(`/api/v1/tech-services/contracts/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  generateInvoice: (id: string, payload: { due_date?: string; description?: string } = {}) =>
+    apiFetch<{ invoice_id: string; amount_brl: number; due_date: string; pix_code: string }>(
+      `/api/v1/tech-services/contracts/${id}/generate-invoice`,
+      { method: 'POST', body: JSON.stringify(payload) }
+    ),
+  listProjects: () => apiFetch<ServiceProject[]>('/api/v1/tech-services/projects'),
+  createProject: (payload: Record<string, unknown>) =>
+    apiFetch<ServiceProject>('/api/v1/tech-services/projects', { method: 'POST', body: JSON.stringify(payload) }),
+  updateProject: (id: string, payload: Record<string, unknown>) =>
+    apiFetch<ServiceProject>(`/api/v1/tech-services/projects/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  listTickets: () => apiFetch<ServiceTicket[]>('/api/v1/tech-services/tickets'),
+  createTicket: (payload: Record<string, unknown>) =>
+    apiFetch<ServiceTicket>('/api/v1/tech-services/tickets', { method: 'POST', body: JSON.stringify(payload) }),
+  updateTicket: (id: string, payload: Record<string, unknown>) =>
+    apiFetch<ServiceTicket>(`/api/v1/tech-services/tickets/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+};
+// ── Pagamentos Híbridos BYOA (Asaas + InfinitePay) ───────────────────
+export interface PaymentProviderItem {
+  id: string;
+  provider: 'ASAAS' | 'INFINITEPAY' | string;
+  handle?: string | null;
+  has_api_key: boolean;
+  has_webhook_secret: boolean;
+  is_enabled: boolean;
+  is_default_pix: boolean;
+  is_default_card: boolean;
+  account_status?: string | null;
+  last_verified_at?: string | null;
+}
+
+export const hybridPaymentsApi = {
+  listProviders: () =>
+    apiFetch<{ business_id: string; infinitepay_module_enabled: boolean; providers: PaymentProviderItem[] }>(
+      '/api/v1/integrations/payments/providers'
+    ),
+  saveInfinitePay: (payload: { handle: string; api_key?: string; is_enabled?: boolean }) =>
+    apiFetch<PaymentProviderItem>('/api/v1/integrations/payments/infinitepay', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  createInfinitePayLink: (payload: { amount_brl?: number; invoice_id?: string; description?: string }, idemKey?: string) =>
+    apiFetch<{ invoice_id: string; order_nsu: string; checkout_url: string }>(
+      '/api/v1/integrations/payments/infinitepay/links',
+      {
+        method: 'POST',
+        headers: idemKey ? { 'Idempotency-Key': idemKey } : undefined,
+        body: JSON.stringify(payload),
+      }
+    ),
+};
+// ── OrBrick Predict (CPU-Only Deterministic v1) ──────────────────────
+export interface PredictHorizon {
+  horizon_days: number;
+  traffic_light: 'GREEN' | 'AMBER' | 'RED' | string;
+  expected_inflow_brl: number;
+  risk_adjusted_inflow_brl: number;
+  expected_outflow_brl: number;
+  net_projected_brl: number;
+  at_risk_entities_count: number;
+  top_reasons: Array<{ reason_code: string; label: string; occurrences: number }>;
+}
+
+export interface PredictOverview {
+  engine: string;
+  business_id: string;
+  overall_traffic_light: 'GREEN' | 'AMBER' | 'RED' | string;
+  at_risk_entities_count: number;
+  top_reasons: Array<{ reason_code: string; label: string; occurrences: number }>;
+  horizons: PredictHorizon[];
+}
+
+export const predictApi = {
+  overview: () => apiFetch<PredictOverview>('/api/v1/predict/overview'),
+  recompute: () => apiFetch<PredictOverview>('/api/v1/predict/recompute', { method: 'POST' }),
 };

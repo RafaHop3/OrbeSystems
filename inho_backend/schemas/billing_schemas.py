@@ -1,6 +1,6 @@
 from uuid import UUID
 from datetime import datetime
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 from typing import Optional, List
 from decimal import Decimal
 from models.models import BillingStatus, PaymentMethod, InvoiceType
@@ -18,8 +18,27 @@ class BillingInvoiceCreate(BaseModel):
     due_date: datetime
     data_competencia: Optional[datetime] = None
     payment_method: Optional[PaymentMethod] = PaymentMethod.PIX
+    billing_type: Optional[str] = None
+    gateway_provider: Optional[str] = None
     description: Optional[str] = None
     project_id: Optional[str] = None
+
+    @model_validator(mode='before')
+    @classmethod
+    def _preserve_requested_billing_type(cls, data):
+        if isinstance(data, dict):
+            raw_pm = str(data.get('payment_method') or '').strip().upper()
+            if raw_pm in ('BOLETO', 'LINK', 'INFINITEPAY') and not data.get('billing_type'):
+                data = dict(data)
+                data['billing_type'] = raw_pm
+        return data
+
+    @field_validator('payment_method', mode='before')
+    @classmethod
+    def _normalize_payment_method(cls, v):
+        if isinstance(v, str) and v.strip().upper() in ('BOLETO', 'LINK', 'INFINITEPAY'):
+            return PaymentMethod.OTHER
+        return v
 
 
 
@@ -64,6 +83,8 @@ class BillingInvoiceOut(BaseModel):
     remaining_balance: Optional[Decimal]
     external_payment_id: Optional[str] = None
     external_invoice_url: Optional[str] = None
+    gateway_provider: Optional[str] = None
+    transaction_nsu: Optional[str] = None
     created_by_name: Optional[str] = None
     updated_by_name: Optional[str] = None
     created_at: datetime

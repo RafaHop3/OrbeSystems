@@ -24,6 +24,7 @@ import {
 import {
   billingApi,
   fiscalBankingApi,
+  hybridPaymentsApi,
   type FiscalBankingStatusOut,
   type OfxStatementItem,
 } from '@/lib/api';
@@ -90,6 +91,13 @@ export default function FiscalBancarioWizardPage() {
   const [asaasWebhookSecret, setAsaasWebhookSecret] = useState('');
   const [verifyOnline, setVerifyOnline] = useState(false);
   const [copiedWebhook, setCopiedWebhook] = useState(false);
+  const [infEnabledFlag, setInfEnabledFlag] = useState(false);
+  const [infHandle, setInfHandle] = useState('');
+  const [infApiKey, setInfApiKey] = useState('');
+  const [infSavedHandle, setInfSavedHandle] = useState<string | null>(null);
+  const [savingInf, setSavingInf] = useState(false);
+  const [pilotUrl, setPilotUrl] = useState<string | null>(null);
+  const infLinkIdem = useIdempotentKey('infpay-pilot-1brl');
 
   // Passo 3: Banco & Importador OFX/CSV + Teste E2E R$ 5,00
   const [bankCode, setBankCode] = useState('SICOOB');
@@ -118,12 +126,19 @@ export default function FiscalBancarioWizardPage() {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [st, stmts] = await Promise.all([
+      const [st, stmts, hp] = await Promise.all([
         fiscalBankingApi.getStatus(),
         fiscalBankingApi.listStatements(20).catch(() => []),
+        hybridPaymentsApi.listProviders().catch(() => ({ business_id: "", infinitepay_module_enabled: false, providers: [] })),
       ]);
       setStatusData(st);
       setStatements(stmts);
+      setInfEnabledFlag(Boolean(hp?.infinitepay_module_enabled));
+      const ipRow = (hp?.providers || []).find((p) => p.provider === 'INFINITEPAY');
+      if (ipRow?.handle) {
+        setInfSavedHandle(ipRow.handle);
+        setInfHandle(ipRow.handle);
+      }
       setCnpj(st.cnpj || '');
       setMunicipalReg(st.municipal_registration || '');
       setIbgeCode(st.ibge_municipality_code || st.step1_fiscal.address?.codigo_municipio || '4314902');
@@ -152,6 +167,42 @@ export default function FiscalBancarioWizardPage() {
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  async function handleSaveInfinitePay(ev: React.FormEvent) {
+    ev.preventDefault();
+    setFeedback(null);
+    setSavingInf(true);
+    try {
+      const saved = await hybridPaymentsApi.saveInfinitePay({
+        handle: infHandle.trim(),
+        api_key: infApiKey.trim() || undefined,
+        is_enabled: true,
+      });
+      setInfSavedHandle(saved.handle || infHandle.trim());
+      setInfApiKey('');
+      setFeedback({ type: 'ok', text: `InfinitePay conectada ($${saved.handle})!` });
+    } catch (err: any) {
+      setFeedback({ type: 'err', text: err?.message || 'Erro ao salvar InfinitePay.' });
+    } finally {
+      setSavingInf(false);
+    }
+  }
+
+  async function handlePilotInfinitePay1Brl() {
+    setFeedback(null);
+    setSavingInf(true);
+    try {
+      const link = await infLinkIdem.executeIdempotent((key) =>
+        hybridPaymentsApi.createInfinitePayLink({ amount_brl: 1, description: 'Piloto Real PIX R$ 1,00 (Taxa Zero)' }, key)
+      );
+      setPilotUrl(link.checkout_url);
+      setFeedback({ type: 'ok', text: 'Link piloto de R$ 1,00 gerado na InfinitePay.' });
+    } catch (err: any) {
+      setFeedback({ type: 'err', text: err?.message || 'Erro ao gerar link piloto InfinitePay.' });
+    } finally {
+      setSavingInf(false);
+    }
+  }
 
   async function handleSaveStep1(e: React.FormEvent) {
     e.preventDefault();
@@ -677,6 +728,7 @@ export default function FiscalBancarioWizardPage() {
 
             {/* PASSO 2 */}
             {step === 2 && (
+              <div className="space-y-6">
               <form onSubmit={handleSaveStep2} className="bg-white rounded-3xl border border-[#E2E8F0] shadow-sm p-6 space-y-5">
                 <div className="border-b border-[#E2E8F0] pb-4">
                   <h2 className="text-base font-extrabold flex items-center gap-2">
@@ -776,6 +828,83 @@ export default function FiscalBancarioWizardPage() {
                   </button>
                 </div>
               </form>
+
+              {/* Card Independente: InfinitePay BYOA */}
+              <form
+                onSubmit={handleSaveInfinitePay}
+                data-testid="infinitepay-byoa-card"
+                className="bg-white rounded-3xl border border-[#E2E8F0] shadow-sm p-6 space-y-4"
+              >
+                <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
+                  <div>
+                    <h3 className="text-base font-extrabold text-[#0F172A]">
+                      Card Independente — InfinitePay (BYOA · PIX Taxa Zero &amp; Link Parcelado)
+                    </h3>
+                    <p className="text-xs text-[#64748B] mt-0.5">
+                      Opcional e aditivo: não altera o webhook do Asaas. Exige confirmação automática via `/payment_check`.
+                    </p>
+                  </div>
+                  <span className={`text-[10px] font-extrabold uppercase px-2.5 py-1 rounded-full ${infEnabledFlag ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-slate-100 text-slate-600 border border-slate-200'}`}>
+                    {infEnabledFlag ? (infSavedHandle ? `Ativa ($${infSavedHandle})` : 'Módulo Liberado') : 'Desativado no Nó'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#475569] uppercase mb-1">InfiniteTag (`handle`)</label>
+                    <input
+                      value={infHandle}
+                      onChange={(e) => setInfHandle(e.target.value)}
+                      placeholder="sua-infinitetag (sem $)"
+                      disabled={!infEnabledFlag}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#CBD5E1] text-xs font-mono disabled:bg-slate-100"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#475569] uppercase mb-1">API Key (`X-Api-Key: inchk_...`)</label>
+                    <input
+                      type="password"
+                      value={infApiKey}
+                      onChange={(e) => setInfApiKey(e.target.value)}
+                      placeholder="inchk_..."
+                      disabled={!infEnabledFlag}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#CBD5E1] text-xs font-mono disabled:bg-slate-100"
+                    />
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <div className="text-[11px] text-[#64748B] font-mono">
+                    Webhook: https://inho-api.orbesystems.com.br/api/v1/webhooks/infinitepay
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {infEnabledFlag && infSavedHandle && (
+                      <button
+                        type="button"
+                        disabled={savingInf}
+                        onClick={handlePilotInfinitePay1Brl}
+                        className="px-3.5 py-2 rounded-xl border border-emerald-300 bg-emerald-50 text-emerald-900 text-xs font-extrabold"
+                      >
+                        Piloto Real PIX R$ 1,00
+                      </button>
+                    )}
+                    <button
+                      type="submit"
+                      disabled={!infEnabledFlag || savingInf || !infHandle.trim()}
+                      className="px-4 py-2 rounded-xl bg-[#0F172A] text-white text-xs font-extrabold disabled:opacity-50"
+                    >
+                      Salvar InfinitePay
+                    </button>
+                  </div>
+                </div>
+                {pilotUrl && (
+                  <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs flex items-center justify-between gap-2">
+                    <span className="truncate font-mono text-emerald-900">{pilotUrl}</span>
+                    <a href={pilotUrl} target="_blank" rel="noreferrer" className="px-3 py-1 rounded-lg bg-emerald-700 text-white font-bold shrink-0">
+                      Abrir Checkout
+                    </a>
+                  </div>
+                )}
+              </form>
+              </div>
             )}
 
             {/* PASSO 3 */}

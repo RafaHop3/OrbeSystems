@@ -91,6 +91,23 @@ def start_keep_alive() -> None:
             id="billing_reminders_cron",
             replace_existing=True,
         )
+        from jobs.webhook_reconciliation_job import reconcile_pending_infinitepay_webhooks
+        _scheduler.add_job(
+            reconcile_pending_infinitepay_webhooks,
+            trigger="interval",
+            minutes=2,
+            id="infinitepay_webhook_reconcile_cron",
+            replace_existing=True,
+        )
+        from jobs.runner import run_orbrick_predict_batch
+        _scheduler.add_job(
+            run_orbrick_predict_batch,
+            trigger="cron",
+            hour=3,
+            minute=15,
+            id="orbrick_predict_offpeak_cron",
+            replace_existing=True,
+        )
         
         _scheduler.start()
         logger.info(

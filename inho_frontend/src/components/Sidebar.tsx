@@ -175,12 +175,18 @@ export default function Sidebar({ mobileOpen = false, setMobileOpen = () => {} }
                 { label: 'FUNCIONÁRIOS', href: '/dashboard/contacts?category=EMPLOYEE', cat: 'EMPLOYEE' },
                 { label: 'SÓCIOS', href: '/dashboard/cooperativa', cat: 'COOPERADO' },
                 { label: 'INHO TURISMO', href: '/dashboard/turismo', cat: 'TURISMO' },
+                ...(user?.tech_services_module_enabled ? [{ label: 'TECH & SERVIÇOS', href: '/dashboard/tech-services', cat: 'TECH' }] : []),
+                ...(user?.cbm_predictive_enabled ? [{ label: 'ORBRICK PREDICT', href: '/dashboard/predict', cat: 'PREDICT' }] : []),
               ].map((item) => {
                 const isActive =
                   item.cat === 'COOPERADO'
                     ? pathname.startsWith('/dashboard/cooperativa')
                     : item.cat === 'TURISMO'
                     ? pathname.startsWith('/dashboard/turismo')
+                    : item.cat === 'PREDICT'
+                    ? pathname.startsWith('/dashboard/predict')
+                    : item.cat === 'TECH'
+                    ? pathname.startsWith('/dashboard/tech-services')
                     : pathname === '/dashboard/contacts' && activeCategory === item.cat;
                 return (
                   <Link

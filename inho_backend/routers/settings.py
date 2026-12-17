@@ -257,6 +257,33 @@ async def rotate_business_secrets(
             current_user.otp_secret = rotate_secret(current_user.otp_secret)
             rotated_totp = 1
 
+        # Onda 2 / Manual 51: re-criptografa todos os segredos do Cofre Fiscal MultiFernet (FiscalVault)
+        from models.models import FiscalVault
+        fv_stmt = select(FiscalVault).where(FiscalVault.business_id == str(b_id))
+        if not is_sqlite:
+            fv_stmt = fv_stmt.with_for_update()
+        fiscal_vault = (await db.execute(fv_stmt)).scalar_one_or_none()
+        rotated_fiscal_vault_fields = 0
+        if fiscal_vault is not None:
+            for fv_attr in (
+                "pfx_encrypted",
+                "pfx_password_encrypted",
+                "asaas_api_key_encrypted",
+                "asaas_webhook_secret_encrypted",
+            ):
+                curr_cipher = getattr(fiscal_vault, fv_attr, None)
+                if curr_cipher:
+                    setattr(fiscal_vault, fv_attr, rotate_secret(curr_cipher))
+                    rotated_fiscal_vault_fields += 1
+        from models.models import TenantPaymentProvider
+        tpp_rows = (await db.execute(select(TenantPaymentProvider).where(TenantPaymentProvider.business_id == str(b_id)))).scalars().all()
+        for tpp in tpp_rows:
+            for tpp_attr in ("api_key_encrypted", "webhook_secret_encrypted"):
+                c_val = getattr(tpp, tpp_attr, None)
+                if c_val:
+                    setattr(tpp, tpp_attr, rotate_secret(c_val))
+                    rotated_fiscal_vault_fields += 1
+
         role_val = current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role)
         await write_audit(
             db,
@@ -271,6 +298,7 @@ async def rotate_business_secrets(
                 "event": "KMS_SECRET_ROTATION",
                 "rotated_bank_integrations": rotated_banks,
                 "rotated_totp_secrets": rotated_totp,
+                "rotated_fiscal_vault_fields": rotated_fiscal_vault_fields,
             },
         )
 
@@ -289,6 +317,7 @@ async def rotate_business_secrets(
         "status": "rotated",
         "rotated_bank_integrations": rotated_banks,
         "rotated_totp_secrets": rotated_totp,
+        "rotated_fiscal_vault_fields": rotated_fiscal_vault_fields,
         "audit_logged": True,
         "rotated_at": datetime.now(timezone.utc).isoformat(),
     }

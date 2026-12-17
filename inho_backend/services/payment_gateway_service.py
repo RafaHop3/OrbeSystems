@@ -183,6 +183,7 @@ async def create_asaas_charge_for_invoice(
     api_key: Optional[str] = None,
     base_url: Optional[str] = None,
     http_transport: Optional[httpx.AsyncBaseTransport] = None,
+    billing_type_override: Optional[str] = None,
 ) -> dict:
     """
     Cria cliente (se necessário) e cobrança PIX ou Boleto Registrado no Asaas para uma `BillingInvoice`,
@@ -220,9 +221,12 @@ async def create_asaas_charge_for_invoice(
     }
 
     method_val = (
-        invoice.payment_method.value
-        if hasattr(invoice.payment_method, "value")
-        else str(invoice.payment_method or "PIX")
+        billing_type_override
+        or (
+            invoice.payment_method.value
+            if hasattr(invoice.payment_method, "value")
+            else str(invoice.payment_method or "PIX")
+        )
     ).upper()
     billing_type = "BOLETO" if method_val == "BOLETO" else "PIX"
 
@@ -462,6 +466,73 @@ async def process_asaas_webhook(
                 "cached_replay": True,
             }
 
+    # Estorno: não altera o status financeiro (imutabilidade), apenas audita e alerta o operador via OrBrick (deduplicado)
+    if event_type in ("PAYMENT_REFUNDED", "PAYMENT_REFUND_IN_PROGRESS"):
+        refund_invoice: Optional[BillingInvoice] = None
+        if ext_ref:
+            try:
+                refund_invoice = (
+                    await db.execute(select(BillingInvoice).where(BillingInvoice.id == ext_ref))
+                ).scalar_one_or_none()
+            except Exception:
+                refund_invoice = None
+        if refund_invoice is None and payment_id:
+            refund_invoice = (
+                await db.execute(select(BillingInvoice).where(BillingInvoice.external_payment_id == payment_id))
+            ).scalars().first()
+        alert_sent = False
+        if refund_invoice is not None:
+            existing_evt.billing_invoice_id = str(refund_invoice.id)
+            refund_biz = (
+                await db.execute(select(Business).where(Business.id == refund_invoice.business_id))
+            ).scalar_one_or_none()
+            await write_audit(
+                db,
+                action=AuditAction.UPDATE,
+                entity="billing_invoice",
+                entity_id=str(refund_invoice.id),
+                user_id=refund_invoice.created_by_id,
+                user_name="WEBHOOK_ASAAS",
+                user_role="SYSTEM",
+                business_id=refund_invoice.business_id,
+                detail={
+                    "action": "ASAAS_REFUND_ALERT",
+                    "provider_event_id": raw_evt_id,
+                    "event_type": event_type,
+                    "external_payment_id": payment_id,
+                    "amount": float(refund_invoice.amount),
+                },
+            )
+            if refund_biz is not None and refund_biz.user_id and await claim_orbrick_dispatch_once(
+                db, f"asaas_refund:{refund_invoice.id}", business_id=str(refund_invoice.business_id)
+            ):
+                amt_fmt = f"R$ {float(refund_invoice.amount):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+                db.add(
+                    OmnichannelLog(
+                        business_id=refund_invoice.business_id,
+                        sender_id=refund_biz.user_id,
+                        channel="WHATSAPP",
+                        recipient=format_whatsapp_phone(os.environ.get("ORBE_ADMIN_WHATSAPP", "")) or "INTERNAL_ORBRICK_PANEL",
+                        message_content=(
+                            f"⚠️ *{refund_biz.name}>OrBrick-IA>* ESTORNO ASAAS: cobrança de *{amt_fmt}* de "
+                            f"*{refund_invoice.customer_name}* (fatura `{str(refund_invoice.id)[:8]}`) foi estornada. "
+                            f"Revise a baixa e cancele/ajuste a NFS-e manualmente, se houver."
+                        ),
+                        status=OmnichannelStatus.SENT.value,
+                    )
+                )
+                alert_sent = True
+        existing_evt.status = "PROCESSED"
+        existing_evt.processed_at = datetime.now(timezone.utc)
+        await db.commit()
+        return {
+            "status": "refund_alerted" if alert_sent else "refund_logged",
+            "provider": "ASAAS",
+            "provider_event_id": raw_evt_id,
+            "event_type": event_type,
+            "cached_replay": False,
+        }
+
     # Eventos informativos que não liquidam fatura são registrados e marcados como IGNORED
     if event_type not in ("PAYMENT_RECEIVED", "PAYMENT_CONFIRMED", "PAYMENT_RECEIVED_IN_CASH"):
         existing_evt.status = "IGNORED"
@@ -602,6 +673,8 @@ async def process_asaas_webhook(
             pass
 
     # 4. Emissão automática de NFS-e Nacional quando a empresa tem certificado .pfx ativo e auto-issue habilitado
+    #    Fail-safe OrBrick sem .pfx: quando pagamento cair em tenant sem certificado A1, dispara alerta no WhatsApp
+    #    para emissão manual de NFS-e (ex.: Emissor Web/App Gov.br do MEI) sem quebrar o webhook.
     nfse_outcome: Optional[dict] = None
     if auto_emit_nfse and business and getattr(business, "nfse_auto_issue", True):
         vault = (
@@ -625,6 +698,53 @@ async def process_asaas_webhook(
             except Exception as nfse_exc:
                 logger.warning(f"[Asaas->NFSe] Baixa concluída, emissão automática NFS-e pendente: {nfse_exc}")
                 nfse_outcome = {"status": "PENDING_MANUAL_RETRY", "detail": str(nfse_exc)}
+        elif not already_paid:
+            alert_dispatched = False
+            try:
+                should_alert = await claim_orbrick_dispatch_once(
+                    db, f"nfse_manual_alert:{invoice.id}", business_id=str(business.id)
+                )
+                if should_alert:
+                    admin_raw_phone = (
+                        os.environ.get("ORBE_ADMIN_WHATSAPP")
+                        or os.environ.get("ORBE_DEFAULT_WHATSAPP")
+                        or (invoice.customer_phone or "")
+                    ).strip()
+                    admin_phone = format_whatsapp_phone(admin_raw_phone) or "INTERNAL_ORBRICK_PANEL"
+                    amt_fmt = f"R$ {float(invoice.amount):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+                    manual_alert_msg = (
+                        f"⚠️ *{b_name}>OrBrick-IA>* ALERTA FISCAL (SEM CERTIFICADO A1 .PFX)\n"
+                        f"Pagamento liquidado de *{amt_fmt}* para *{invoice.customer_name}* "
+                        f"(Fatura `{str(invoice.id)[:8]}`).\n"
+                        f"Como este tenant opera sem `.pfx` no Cofre Fiscal, emita manualmente a NFS-e "
+                        f"(Emissor Nacional Web / App Gov.br)."
+                    )
+                    if business.user_id:
+                        db.add(
+                            OmnichannelLog(
+                                business_id=invoice.business_id,
+                                sender_id=business.user_id,
+                                channel="WHATSAPP",
+                                recipient=admin_phone,
+                                message_content=manual_alert_msg,
+                                status=OmnichannelStatus.SENT.value,
+                            )
+                        )
+                        await db.commit()
+                    if admin_phone != "INTERNAL_ORBRICK_PANEL":
+                        try:
+                            from services.messaging import send_whatsapp_message
+                            asyncio.create_task(send_whatsapp_message(admin_phone, manual_alert_msg))
+                        except Exception:
+                            pass
+                    alert_dispatched = True
+            except Exception as alert_exc:
+                logger.warning(f"[Asaas->OrBrick FailSafe] Falha ao registrar alerta manual NFS-e: {alert_exc}")
+            nfse_outcome = {
+                "status": "MANUAL_EMISSION_ALERT_DISPATCHED",
+                "reason": "NO_PFX_CONFIGURED",
+                "alert_dispatched": alert_dispatched,
+            }
 
     return {
         "status": "settled",

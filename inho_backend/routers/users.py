@@ -21,12 +21,23 @@ async def get_me(
     db: AsyncSession = Depends(get_db),
 ):
     from routers.billing import _get_user_business
+    from core.entitlements import resolve_business_entitlements
     try:
         biz = await _get_user_business(db, current_user)
         if biz:
             current_user.business_id = biz.id
+            current_user.business_name = biz.name
+            current_user.plan_tier = getattr(biz, "plan_tier", None)
+            current_user.vertical_type = getattr(biz, "vertical_type", None)
+            ent = resolve_business_entitlements(biz)
+            current_user.cooperativa_module_enabled = bool(ent.get("cooperativa_module_enabled", False))
+            current_user.turismo_module_enabled = bool(ent.get("turismo_module_enabled", False))
+            current_user.tech_services_module_enabled = bool(ent.get("tech_services_module_enabled", False))
+            current_user.cbm_predictive_enabled = bool(ent.get("cbm_predictive_enabled", False))
+            current_user.infinitepay_module_enabled = bool(getattr(biz, "infinitepay_module_enabled", False))
     except HTTPException:
         current_user.business_id = None
+        current_user.business_name = None
     return current_user
 
 

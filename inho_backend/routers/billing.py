@@ -51,6 +51,7 @@ def _clone_biz(b: Business) -> Business:
         turismo_module_enabled=bool(getattr(b, "turismo_module_enabled", False)),
         pdv_terminal_enabled=True if getattr(b, "pdv_terminal_enabled", True) is None else bool(getattr(b, "pdv_terminal_enabled", True)),
         tech_services_module_enabled=bool(getattr(b, "tech_services_module_enabled", False)),
+        infinitepay_module_enabled=bool(getattr(b, "infinitepay_module_enabled", False)),
         monthly_ai_quota=int(getattr(b, "monthly_ai_quota", 500) or 500),
         monthly_ai_used=int(getattr(b, "monthly_ai_used", 0) or 0),
         ai_tier_profile=getattr(b, "ai_tier_profile", "TUTORA_FREE") or "TUTORA_FREE",
@@ -286,8 +287,9 @@ async def create_invoice(
         from services.payment_gateway_service import create_asaas_charge_for_invoice, resolve_asaas_api_key
         _doc_digits = _re_doc.sub(r"\D", "", invoice.customer_doc or "")
         _asaas_key = await resolve_asaas_api_key(db, str(business.id))
+        _req_btype = (payload.billing_type or (payload.payment_method.value if hasattr(payload.payment_method, "value") else str(payload.payment_method or "PIX"))).upper()
         if _asaas_key and len(_doc_digits) in (11, 14):
-            await create_asaas_charge_for_invoice(db, invoice, api_key=_asaas_key)
+            await create_asaas_charge_for_invoice(db, invoice, api_key=_asaas_key, billing_type_override=_req_btype)
             await db.commit()
             await db.refresh(invoice)
     except Exception as _asaas_exc:

@@ -17,7 +17,7 @@ from keep_alive import start_keep_alive, stop_keep_alive
 from routers import (
     auth, users, audit, contracts, sales_orders, pdv, admin, pco, businesses, billing, ghost_engine, crm
 )
-from routers import cooperados, categories, notes, recurrences, accounting, reports, settings as settings_router, open_finance, terminal, copilot, orbejobs, turismo, recharges, tech_services, fiscal_banking
+from routers import cooperados, categories, notes, recurrences, accounting, reports, settings as settings_router, open_finance, terminal, copilot, orbejobs, turismo, recharges, tech_services, fiscal_banking, integrations, webhooks_infinitepay, predict, key_rotator
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(name)s | %(message)s")
 logger = logging.getLogger("inho")
@@ -464,6 +464,10 @@ app.include_router(turismo.router, prefix="/api/v1")
 app.include_router(recharges.router)   # /api/v1/recharges
 app.include_router(tech_services.router)  # /api/v1/tech-services
 app.include_router(fiscal_banking.router, prefix="/api/v1/fiscal-banking", tags=["Onda 2: Fiscal, Asaas & OFX"])
+app.include_router(integrations.router)
+app.include_router(webhooks_infinitepay.router)
+app.include_router(predict.router)
+app.include_router(key_rotator.router)
 
 @app.post("/api/v1/webhooks/asaas", tags=["Banking Webhooks"])
 async def asaas_webhook_entry(

@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Menu, ShieldCheck, Crown, Building2, KeyRound, X, Eye, EyeOff, HelpCircle, MonitorDown, Cloud } from 'lucide-react';
 import { auth } from '@/lib/auth';
 import { useAuth } from '@/lib/AuthContext';
-import { authApi } from '@/lib/api';
+import { authApi, sanitizeDisplayName } from '@/lib/api';
 import Sidebar from '@/components/Sidebar';
 import OrbeAssistantRoot from '@/components/OrbeAssistantRoot';
 import QuickFeedbackWidget from '@/components/QuickFeedbackWidget';
@@ -151,10 +151,21 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 <Crown size={11} className="text-[#B8860B]" />
                 Orbe INHO
               </span>
-              <span className="hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold text-[#475569] pl-2 border-l border-[#E2E8F0]">
+              <span
+                data-testid="active-tenant-header-badge"
+                className="hidden sm:inline-flex items-center gap-1.5 text-xs font-extrabold text-[#0F172A] pl-2 border-l border-[#E2E8F0]"
+              >
                 <Building2 size={13} className="text-[#B8860B]" />
-                {user?.full_name || 'Minha Empresa'}
+                {user?.business_name || 'Minha Empresa'}
               </span>
+              {user?.full_name && (
+                <span
+                  data-testid="active-operator-header-badge"
+                  className="hidden md:inline-flex items-center gap-1 text-[11px] font-semibold text-[#64748B] pl-2 border-l border-[#E2E8F0]"
+                >
+                  {sanitizeDisplayName(user.full_name)}
+                </span>
+              )}
             </div>
           </div>
 

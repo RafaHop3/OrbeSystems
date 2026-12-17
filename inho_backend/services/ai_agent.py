@@ -1242,7 +1242,7 @@ class IMORTALPredictiveCascadeRouter:
         user_prompt: str,
         timeout: float = 8.0,
     ) -> Optional[str]:
-        model = os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile").strip() or "llama-3.3-70b-versatile"
+        model = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b").strip() or "openai/gpt-oss-120b"
         url = os.environ.get("GROQ_API_URL", "https://api.groq.com/openai/v1/chat/completions").strip()
         payload = {
             "model": model,
@@ -1265,6 +1265,68 @@ class IMORTALPredictiveCascadeRouter:
                         return str(msg).strip()
             if resp.status_code in (429, 500, 502, 503, 504):
                 raise RuntimeError(f"Groq HTTP {resp.status_code}")
+        return None
+
+    async def _call_cloudflare_workers_ai(
+        self,
+        account_id: str,
+        api_token: str,
+        system_prompt: str,
+        user_prompt: str,
+        timeout: float = 8.0,
+    ) -> Optional[str]:
+        model = os.environ.get("CF_WORKERS_AI_MODEL", "@cf/qwen/qwen2.5-72b-instruct").strip()
+        url = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/{model}"
+        payload = {
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            "max_tokens": 900,
+        }
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            resp = await client.post(url, json=payload, headers={"Authorization": f"Bearer {api_token}"})
+            if resp.status_code == 200:
+                res_obj = (resp.json() or {}).get("result") or {}
+                txt = str(res_obj.get("response") or "").strip()
+                if txt:
+                    return txt
+            if resp.status_code in (429, 500, 502, 503, 504):
+                retry_s = float(resp.headers.get("Retry-After") or 60.0)
+                raise RuntimeError(f"CloudflareAI HTTP {resp.status_code} retry={retry_s}")
+        return None
+
+    async def _call_openrouter_free(
+        self,
+        api_key: str,
+        system_prompt: str,
+        user_prompt: str,
+        timeout: float = 10.0,
+    ) -> Optional[str]:
+        raw_model = os.environ.get("OPENROUTER_FREE_MODEL", "qwen/qwen3-32b:free").strip()
+        if not raw_model.endswith(":free"):
+            raw_model = f"{raw_model}:free"
+        payload = {
+            "model": raw_model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            "temperature": 0.25,
+            "max_tokens": 900,
+        }
+        headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            resp = await client.post("https://openrouter.ai/api/v1/chat/completions", json=payload, headers=headers)
+            if resp.status_code == 200:
+                choices = (resp.json() or {}).get("choices") or []
+                if choices:
+                    txt = str(((choices[0].get("message") or {}).get("content")) or "").strip()
+                    if txt:
+                        return txt
+            if resp.status_code in (429, 500, 502, 503, 504):
+                retry_s = float(resp.headers.get("Retry-After") or 60.0)
+                raise RuntimeError(f"OpenRouter HTTP {resp.status_code} retry={retry_s}")
         return None
 
     async def _call_ollama(
@@ -1331,12 +1393,14 @@ class IMORTALPredictiveCascadeRouter:
         bypass_cache: bool = False,
         simulate_offline: bool = False,
         allow_local_ollama_in_test: bool = False,
+        strict_privacy_mode: bool = False,
     ) -> Dict[str, Any]:
         """
         Executa a cascata preditiva Zero-Key:
         pgvector pre-filter -> cache -> Gemini -> Groq -> Ollama local -> fallback local.
         """
-        sanitized_prompt = sanitize_pii_text(prompt or "")
+        scrub_report = scrub_pii_lgpd_strict(prompt or "", mask_financial_values=False)
+        sanitized_prompt = sanitize_pii_text(scrub_report["cleaned_text"])
         prefiltered = prefilter_pgvector_candidates(
             sanitized_prompt,
             context_items or [],
@@ -1410,8 +1474,8 @@ class IMORTALPredictiveCascadeRouter:
                         logger.warning(f"[IMORTAL-Cascade] Ollama local indispon?vel: {exc}")
                         self._mark_cooldown(slot, seconds=15.0)
 
-            # 3. Gemini Key Rotation (opcional, apenas se chaves forem configuradas)
-            if not reply_text:
+            # 3. Gemini Free Key Rotation (sem PII; bloqueado se strict_privacy_mode e PII detectada)
+            if not reply_text and not (strict_privacy_mode and scrub_report["pii_detected"]):
                 for idx, g_key in enumerate(_split_api_keys("GEMINI_API_KEYS", "GEMINI_API_KEY")):
                     slot = f"gemini:{idx}"
                     if self._is_in_cooldown(slot):
@@ -1440,7 +1504,36 @@ class IMORTALPredictiveCascadeRouter:
                             break
                     except Exception as exc:
                         logger.warning(f"[IMORTAL-Cascade] {slot} falhou, rotacionando: {exc}")
-                        self._mark_cooldown(slot)
+                        self._mark_cooldown(slot, seconds=90.0 if "429" in str(exc) else 45.0)
+
+            # 4B. Cloudflare Workers AI (custo zero, sem GitHub Models e sem HF Inference)
+            cf_acc = os.environ.get("CF_ACCOUNT_ID", "").strip()
+            cf_tok = os.environ.get("CF_WORKERS_AI_TOKEN", "").strip()
+            if not reply_text and cf_acc and cf_tok and not self._is_in_cooldown("cloudflare:0"):
+                providers_attempted.append("cloudflare:0")
+                try:
+                    reply_text = await self._call_cloudflare_workers_ai(cf_acc, cf_tok, eff_system, full_user_prompt)
+                    if reply_text:
+                        selected_provider = "CLOUDFLARE_WORKERS_AI"
+                except Exception as exc:
+                    logger.warning(f"[IMORTAL-Cascade] cloudflare:0 falhou, rotacionando: {exc}")
+                    self._mark_cooldown("cloudflare:0", seconds=90.0 if "429" in str(exc) else 45.0)
+
+            # 4C. OpenRouter (:free estritamente)
+            if not reply_text:
+                for idx, or_key in enumerate(_split_api_keys("OPENROUTER_API_KEYS", "OPENROUTER_API_KEY")):
+                    slot = f"openrouter:{idx}"
+                    if self._is_in_cooldown(slot):
+                        continue
+                    providers_attempted.append(slot)
+                    try:
+                        reply_text = await self._call_openrouter_free(or_key, eff_system, full_user_prompt)
+                        if reply_text:
+                            selected_provider = f"OPENROUTER_FREE_{idx}"
+                            break
+                    except Exception as exc:
+                        logger.warning(f"[IMORTAL-Cascade] {slot} falhou, rotacionando: {exc}")
+                        self._mark_cooldown(slot, seconds=90.0 if "429" in str(exc) else 45.0)
         if not reply_text:
             reply_text = fallback_text or (
                 "Análise sintetizada pelo Motor IMORTAL Local (modo Zero-Key resiliente)."

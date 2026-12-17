@@ -199,17 +199,17 @@ async def create_cooperado(
     b_id = get_uuid(business.id)
     clean_doc = re.sub(r"\D", "", payload.document or "")
 
-    # BUG-01: Idempotência e Prevenção de Duplicidade por documento normalizado
+    # Bloco 2.1: CPF/CNPJ duplicado no mesmo tenant retorna HTTP 409 Conflict explícito (sem sobrescrever sócio existente)
     all_coops = (await db.execute(select(Cooperado).where(Cooperado.business_id == b_id))).scalars().all()
-    coop = next((c for c in all_coops if re.sub(r"\D", "", c.document or "") == clean_doc), None)
-    norm_data = normalize_registration_payload(payload.model_dump(), existing_obj=coop)
-    if coop:
-        for k, v in norm_data.items():
-            if v is not None and hasattr(coop, k):
-                setattr(coop, k, v)
-    else:
-        coop = Cooperado(**norm_data, business_id=b_id)
-        db.add(coop)
+    existing_coop = next((c for c in all_coops if clean_doc and re.sub(r"\D", "", c.document or "") == clean_doc), None)
+    if existing_coop is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"CPF/CNPJ já cadastrado neste quadro social ({existing_coop.name}). Abra a ficha existente para editar.",
+        )
+    norm_data = normalize_registration_payload(payload.model_dump(), existing_obj=None)
+    coop = Cooperado(**norm_data, business_id=b_id)
+    db.add(coop)
 
     # Sincroniza com o CRM: o cooperado vira contato PARTNER (visível na Central WhatsApp)
     from models.models import CRMContact, ContactCategory
@@ -627,8 +627,25 @@ async def update_cooperado(
         raise HTTPException(404, "Cooperado não encontrado")
 
     import re
+    from sqlalchemy.exc import IntegrityError
     from models.models import CRMContact
-    norm_data = normalize_registration_payload(payload.model_dump(exclude_unset=True), existing_obj=coop)
+    raw_update = payload.model_dump(exclude_unset=True)
+    if "document" in raw_update and raw_update["document"]:
+        candidate_doc = re.sub(r"\D", "", str(raw_update["document"]))
+        if candidate_doc:
+            other_coops = (
+                await db.execute(
+                    select(Cooperado).where(Cooperado.business_id == b_id, Cooperado.id != c_id)
+                )
+            ).scalars().all()
+            conflict = next((oc for oc in other_coops if re.sub(r"\D", "", oc.document or "") == candidate_doc), None)
+            if conflict is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"CPF/CNPJ já pertence a outro sócio cadastrado ({conflict.name}).",
+                )
+
+    norm_data = normalize_registration_payload(raw_update, existing_obj=coop)
     for field, value in norm_data.items():
         if hasattr(coop, field):
             setattr(coop, field, value)
@@ -644,10 +661,17 @@ async def update_cooperado(
                 existing_contact.correios_matricula = coop.matricula
             for sf in _SYNC_CRM_FIELDS:
                 val = getattr(coop, sf, None)
-                if val is not None:
+                if val is not None or sf in ("bank_code", "bank_name", "bank_agency", "bank_account", "bank_details", "notes"):
                     setattr(existing_contact, sf, val)
 
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="CPF/CNPJ duplicado no quadro social desta cooperativa.",
+        )
     await db.refresh(coop)
     return coop
 

@@ -85,6 +85,28 @@ class UserOut(BaseModel):
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
     business_id: Optional[UUID | str] = None
+    business_name: Optional[str] = None
+    plan_tier: Optional[str] = None
+    vertical_type: Optional[str] = None
+    cooperativa_module_enabled: Optional[bool] = False
+    turismo_module_enabled: Optional[bool] = False
+    tech_services_module_enabled: Optional[bool] = False
+    cbm_predictive_enabled: Optional[bool] = False
+    infinitepay_module_enabled: Optional[bool] = False
+
+    @field_validator("full_name", mode="before")
+    @classmethod
+    def _dedupe_full_name(cls, v):
+        if not v:
+            return v
+        s = str(v).strip()
+        n = len(s)
+        if n >= 6 and n % 2 == 0 and s[: n // 2].strip() == s[n // 2 :].strip():
+            return s[: n // 2].strip()
+        parts = s.split()
+        if len(parts) >= 4 and len(parts) % 2 == 0 and parts[: len(parts) // 2] == parts[len(parts) // 2 :]:
+            return " ".join(parts[: len(parts) // 2])
+        return s
 
     @field_validator("role", mode="before")
     @classmethod

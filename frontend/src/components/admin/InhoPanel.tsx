@@ -47,6 +47,8 @@ interface InhoNodeItem {
   cooperativa_module_enabled: boolean;
   turismo_module_enabled: boolean;
   pdv_terminal_enabled: boolean;
+  tech_services_module_enabled?: boolean;
+  infinitepay_module_enabled?: boolean;
   monthly_ai_quota: number;
   monthly_ai_used: number;
   ai_tier_profile: string;
@@ -91,6 +93,7 @@ const VERTICAL_LABELS: Record<string, string> = {
   VAREJO_PDV: 'Varejo / PDV',
   TURISMO: 'Turismo & Milhas',
   SERVICOS_B2B: 'Serviços B2B',
+  TECH_SAAS_B2B: 'Tech & SaaS B2B',
 };
 
 const ROLE_BADGE_MAP: Record<string, { label: string; cls: string }> = {
@@ -520,6 +523,7 @@ export default function InhoPanel({ currentUserRole }: { currentUserRole?: strin
                   className="bg-black border border-green-500/30 text-green-300 text-[11px] p-2"
                 >
                   <option value="SERVICOS_B2B">Vertical: Serviços B2B</option>
+                  <option value="TECH_SAAS_B2B">Vertical: Tech &amp; SaaS B2B</option>
                   <option value="COOPERATIVISMO">Vertical: Cooperativismo</option>
                   <option value="VAREJO_PDV">Vertical: Varejo / PDV Mercados</option>
                   <option value="TURISMO">Vertical: Turismo & Milhas</option>
@@ -604,6 +608,8 @@ export default function InhoPanel({ currentUserRole }: { currentUserRole?: strin
                   { key: 'cooperativa_module_enabled', label: 'Cooperativismo', val: node.cooperativa_module_enabled },
                   { key: 'turismo_module_enabled', label: 'Turismo', val: node.turismo_module_enabled },
                   { key: 'pdv_terminal_enabled', label: 'Smart POS', val: node.pdv_terminal_enabled },
+                  { key: 'tech_services_module_enabled', label: 'Tech B2B', val: Boolean(node.tech_services_module_enabled) },
+                  { key: 'infinitepay_module_enabled', label: 'InfinitePay', val: Boolean(node.infinitepay_module_enabled) },
                 ];
 
                 return (
@@ -672,6 +678,7 @@ export default function InhoPanel({ currentUserRole }: { currentUserRole?: strin
                             className="bg-black border border-green-500/30 text-green-300 text-[10px] px-2 py-1 uppercase"
                           >
                             <option value="SERVICOS_B2B">Serviços B2B</option>
+                            <option value="TECH_SAAS_B2B">Tech &amp; SaaS B2B</option>
                             <option value="COOPERATIVISMO">Cooperativismo</option>
                             <option value="VAREJO_PDV">Varejo / PDV</option>
                             <option value="TURISMO">Turismo</option>

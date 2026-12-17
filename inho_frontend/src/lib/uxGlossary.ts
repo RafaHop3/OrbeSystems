@@ -42,6 +42,9 @@ export function getFriendlyScreenName(pathname?: string | null): string {
   if (p.startsWith('/dashboard/settings')) return 'Configurações da Empresa';
   if (p.startsWith('/dashboard/audit')) return 'Histórico de Auditoria';
   if (p.startsWith('/dashboard/turismo')) return 'INHO Turismo e Milhas';
+  if (p.startsWith('/dashboard/tech-services')) return 'INHO Tech & Serviços B2B';
+  if (p.startsWith('/dashboard/predict')) return 'OrBrick Predict (Retenção e Projeção de Caixa)';
+  if (p.startsWith('/dashboard/configuracoes/fiscal-bancario')) return 'Fiscal, PIX, InfinitePay e Bancos';
   if (p.startsWith('/dashboard/orbejobs')) return 'OrbeJobs e Recrutamento';
   if (p.startsWith('/dashboard/contracts')) return 'Contratos e Mensalidades';
   return `Tela ${pathname || '/dashboard'}`;
@@ -126,6 +129,10 @@ export function humanizeApiError(status: number, rawMessage: string): string {
       return `Confira os dados preenchidos: ${msg}`;
     }
     return 'Algum campo foi preenchido em formato inválido. Revise os dados destacados no formulário e tente salvar novamente.';
+  }
+
+  if (status === 409) {
+    return msg.replace(/^(HTTP\s*)?409\s*[:\-–]\s*/i, '') || 'Este registro (CPF/CNPJ) já existe no cadastro da empresa.';
   }
 
   if (status === 429) {

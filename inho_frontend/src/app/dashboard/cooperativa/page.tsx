@@ -4,16 +4,84 @@ import { useState, useEffect, useRef } from 'react';
 import {
   Users, DollarSign, Search, UserPlus, CreditCard, Receipt,
   Loader2, X, Briefcase, MapPin, Hash, ShieldCheck, CheckCircle2, Calculator,
-  Plus, Trash2, Edit3, Phone, Mail, Landmark, Calendar, HeartHandshake
+  Plus, Trash2, Edit3, Phone, Mail, Landmark, Calendar, HeartHandshake,
+  Download, Printer, AlertTriangle, FileText
 } from 'lucide-react';
 import {
   cooperadosApi, CooperadoItem, CooperadoBalance,
   crmApi, AccountPayableOut, billingApi,
   openFinanceApi, OpenFinanceBankMeta, OpenFinanceConsentItem,
   ContactPhoneEntry, ContactEmailEntry, ContactBankAccountEntry,
-  BRAZILIAN_BANKS_CATALOG, resolveBankNameByCode, searchCepByAddress, CepSearchResult,
+  BRAZILIAN_BANKS_CATALOG, resolveBankNameByCode, resolveBankCodeByName, searchCepByAddress, CepSearchResult,
   IDENTITY_ISSUER_OPTIONS, resolveCepWithFallback
 } from '@/lib/api';
+
+function extractOperationalNotes(rawNotes?: string | null): { cleanNotes: string; assinaturaPendente: boolean } {
+  if (!rawNotes) return { cleanNotes: '', assinaturaPendente: false };
+  const assinaturaPendente = /\[ASSINATURA[_\s]PENDENTE\]|assinatura pendente/i.test(rawNotes);
+  const parts = rawNotes
+    .split('|')
+    .map((p) => p.trim())
+    .filter(
+      (p) =>
+        p &&
+        !/^(Projeto|NIS|Matr[íi]cula|CNAE|End):/i.test(p) &&
+        !/^\[ASSINATURA[_\s]PENDENTE\]$/i.test(p)
+    );
+  return {
+    cleanNotes: parts.join(' | ').replace(/\[ASSINATURA[_\s]PENDENTE\]/gi, '').trim(),
+    assinaturaPendente,
+  };
+}
+
+function computeCooperadoPendingTags(item: {
+  document?: string | null;
+  email?: string | null;
+  emails?: Array<{ email?: string }>;
+  phone?: string | null;
+  phones?: Array<{ number?: string }>;
+  nis?: string | null;
+  zip_code?: string | null;
+  street?: string | null;
+  address?: string | null;
+  bank_code?: string | null;
+  bank_name?: string | null;
+  bank_account?: string | null;
+  bank_accounts?: Array<{ bank_code?: string; bank_name?: string; account?: string; pix_key?: string }>;
+  assinaturaPendente?: boolean;
+  notes?: string | null;
+}): string[] {
+  const tags: string[] = [];
+  const hasDoc = Boolean((item.document || '').replace(/\D/g, ''));
+  const hasEmail =
+    Boolean((item.email || '').trim()) ||
+    Boolean((item.emails || []).some((e) => (e.email || '').trim()));
+  const hasPhone =
+    Boolean((item.phone || '').replace(/\D/g, '')) ||
+    Boolean((item.phones || []).some((p) => (p.number || '').replace(/\D/g, '')));
+  const hasNis = Boolean((item.nis || '').trim());
+  const hasAddress = Boolean((item.zip_code || '').replace(/\D/g, '') || (item.street || item.address || '').trim());
+  const hasBank =
+    Boolean((item.bank_account || '').trim()) ||
+    Boolean(
+      (item.bank_accounts || []).some((b) =>
+        Boolean((b.account || '').trim() || (b.pix_key || '').trim() || (b.bank_code || '').trim() || (b.bank_name || '').trim())
+      )
+    );
+  const sigPending =
+    typeof item.assinaturaPendente === 'boolean'
+      ? item.assinaturaPendente
+      : /\[ASSINATURA[_\s]PENDENTE\]|assinatura pendente/i.test(item.notes || '');
+
+  if (!hasDoc) tags.push('Falta CPF/CNPJ');
+  if (!hasEmail) tags.push('Falta e-mail');
+  if (!hasPhone) tags.push('Falta telefone');
+  if (!hasNis) tags.push('Falta NIS');
+  if (!hasBank) tags.push('Sem conta bancária');
+  if (!hasAddress) tags.push('Falta endereço');
+  if (sigPending) tags.push('Assinatura pendente');
+  return tags;
+}
 
 type TabView = 'ASSOCIADOS' | 'COTAS_FISCAL' | 'FINANCE' | 'RATEIO_INFORMES' | 'OPEN_FINANCE';
 
@@ -49,6 +117,7 @@ export default function CooperativaInho() {
   const [loadingCnpj, setLoadingCnpj] = useState(false);
   const [loadingCep, setLoadingCep] = useState(false);
   const [cepOptions, setCepOptions] = useState<CepSearchResult[]>([]);
+  const [socioConflictError, setSocioConflictError] = useState<string>('');
   const emptySocioForm = () => ({
     document: '',
     name: '',
@@ -74,15 +143,29 @@ export default function CooperativaInho() {
     nis: '',
     matricula: '',
     status: 'ATIVO',
-    phones: [{ number: '', type: 'PROPRIO', label: 'Telefone Próprio', is_whatsapp: true, is_primary: true }] as ContactPhoneEntry[],
-    emails: [{ email: '', type: 'PRINCIPAL', label: 'E-mail Principal', is_primary: true }] as ContactEmailEntry[],
-    bank_accounts: [{ bank_code: '756', bank_name: 'Sicoob', agency: '', account: '', account_type: 'CONTA_CAPITAL_COOP', pix_key: '', is_primary: true }] as ContactBankAccountEntry[],
+    operational_notes: '',
+    assinatura_pendente: false,
+    phones: [{ number: '', type: 'PROPRIO', label: '', is_whatsapp: true, is_primary: true }] as ContactPhoneEntry[],
+    emails: [{ email: '', type: 'PRINCIPAL', label: '', is_primary: true }] as ContactEmailEntry[],
+    bank_accounts: [{ bank_code: '', bank_name: '', agency: '', account: '', account_type: 'CONTA_CORRENTE', pix_key: '', is_primary: true }] as ContactBankAccountEntry[],
   });
   const [socioForm, setSocioForm] = useState(emptySocioForm);
+
+  function closeAndResetSocioModal() {
+    setIsNewSocioOpen(false);
+    setEditingSocioId(null);
+    setCustomIssuerMode(false);
+    setCepOptions([]);
+    setSocioConflictError('');
+    lastAutoCepRef.current = '';
+    setSocioForm(emptySocioForm());
+  }
 
   function openNewSocioModal() {
     setEditingSocioId(null);
     setCustomIssuerMode(false);
+    setCepOptions([]);
+    setSocioConflictError('');
     lastAutoCepRef.current = '';
     setSocioForm(emptySocioForm());
     setIsNewSocioOpen(true);
@@ -90,10 +173,20 @@ export default function CooperativaInho() {
 
   function openEditSocioModal(coop: CooperadoItem) {
     setEditingSocioId(coop.id);
+    setCepOptions([]);
+    setSocioConflictError('');
     const existingIssuer = (coop.identity_issuer || '').trim();
     const isPresetIssuer = !existingIssuer || (IDENTITY_ISSUER_OPTIONS as readonly string[]).includes(existingIssuer);
     setCustomIssuerMode(!isPresetIssuer);
     lastAutoCepRef.current = (coop.zip_code || '').replace(/\D/g, '');
+    const parsedNotes = extractOperationalNotes(coop.notes);
+    const hasLegacyBank = Boolean(
+      (coop.bank_code || '').trim() ||
+      (coop.bank_name || '').trim() ||
+      (coop.bank_agency || '').trim() ||
+      (coop.bank_account || '').trim() ||
+      (coop.pix_key || '').trim()
+    );
     setSocioForm({
       document: coop.document || '',
       name: coop.name || '',
@@ -107,7 +200,7 @@ export default function CooperativaInho() {
       nomeFantasia: '',
       cnae: '',
       email: coop.email || '',
-      phone: coop.phone || '',
+      phone: (coop.phone || '').replace(/\D/g, ''),
       bank_details: coop.bank_details || '',
       cep: coop.zip_code || '',
       endereco: coop.street || coop.address || '',
@@ -118,32 +211,44 @@ export default function CooperativaInho() {
       uf: coop.state || '',
       nis: coop.nis || '',
       matricula: coop.matricula || '',
-
-
-
-
-
-
       status: coop.status || 'ATIVO',
+      operational_notes: parsedNotes.cleanNotes,
+      assinatura_pendente: parsedNotes.assinaturaPendente,
       phones:
         coop.phones && coop.phones.length > 0
-          ? coop.phones
-          : [{ number: coop.phone || '', type: 'PROPRIO', label: 'Telefone Próprio', is_whatsapp: true, is_primary: true }],
+          ? coop.phones.map((p) => ({
+              ...p,
+              number: (p.number || '').replace(/\D/g, ''),
+              label: (p.label || '').trim().toLowerCase() === 'telefone próprio' ? '' : (p.label || ''),
+            }))
+          : [{ number: (coop.phone || '').replace(/\D/g, ''), type: 'PROPRIO', label: '', is_whatsapp: true, is_primary: true }],
       emails:
         coop.emails && coop.emails.length > 0
           ? coop.emails
-          : [{ email: coop.email || '', type: 'PRINCIPAL', label: 'E-mail Principal', is_primary: true }],
+          : [{ email: coop.email || '', type: 'PRINCIPAL', label: '', is_primary: true }],
       bank_accounts:
         coop.bank_accounts && coop.bank_accounts.length > 0
           ? coop.bank_accounts
-          : [
+          : hasLegacyBank
+          ? [
               {
-                bank_code: coop.bank_code || '756',
-                bank_name: coop.bank_name || resolveBankNameByCode(coop.bank_code) || 'Sicoob',
+                bank_code: coop.bank_code || resolveBankCodeByName(coop.bank_name) || '',
+                bank_name: coop.bank_name || resolveBankNameByCode(coop.bank_code) || '',
                 agency: coop.bank_agency || '',
                 account: coop.bank_account || '',
-                account_type: coop.bank_account_type || 'CONTA_CAPITAL_COOP',
+                account_type: coop.bank_account_type || 'CONTA_CORRENTE',
                 pix_key: coop.pix_key || '',
+                is_primary: true,
+              },
+            ]
+          : [
+              {
+                bank_code: '',
+                bank_name: '',
+                agency: '',
+                account: '',
+                account_type: 'CONTA_CORRENTE',
+                pix_key: '',
                 is_primary: true,
               },
             ],
@@ -466,42 +571,170 @@ export default function CooperativaInho() {
 
   async function handleLookupCep() {
     await lookupAndApplyCep(socioForm.cep, false);
-    return;
-    const clean = socioForm.cep.replace(/\D/g, '');
-    if (clean.length !== 8) {
-      alert('Informe um CEP com 8 dígitos.');
+  }
+
+  function exportSociosCsv() {
+    if (!filteredCooperados.length) {
+      alert('Nenhum sócio na listagem atual para exportar.');
       return;
     }
-    setLoadingCep(true);
-    try {
-      const data = await crmApi.lookupCep(clean).catch(async () => {
-        const res = await fetch(`https://brasilapi.com.br/api/cep/v1/${clean}`);
-        if (!res.ok) throw new Error('CEP não encontrado.');
-        return res.json();
-      });
-      setSocioForm((prev) => ({
-        ...prev,
-        endereco: data.street || prev.endereco,
-        bairro: data.neighborhood || prev.bairro,
-        cidade: data.city || prev.cidade,
-        uf: data.state || prev.uf,
-      }));
-    } catch (err: any) {
-      alert(err?.message || 'Erro ao consultar CEP');
-    } finally {
-      setLoadingCep(false);
+    const headers = [
+      'Nome',
+      'CPF_CNPJ',
+      'Status',
+      'Matricula',
+      'PIS_NIS',
+      'Projeto',
+      'Telefones',
+      'Emails',
+      'Banco_Codigo',
+      'Banco_Nome',
+      'Agencia',
+      'Conta',
+      'CEP',
+      'Endereco',
+      'Cidade_UF',
+      'Pendencias',
+      'Observacoes_Operacionais',
+    ];
+    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const rows = filteredCooperados.map((c) => {
+      const phonesStr =
+        c.phones && c.phones.length > 0
+          ? c.phones.map((p) => p.number).join(' / ')
+          : c.phone || '';
+      const emailsStr =
+        c.emails && c.emails.length > 0
+          ? c.emails.map((e) => e.email).join(' / ')
+          : c.email || '';
+      const pend = computeCooperadoPendingTags(c).join(', ');
+      const obs = extractOperationalNotes(c.notes).cleanNotes;
+      const addr = [c.street || c.address || '', c.number || '', c.complement || '', c.neighborhood || '']
+        .filter(Boolean)
+        .join(', ');
+      const cityUf = [c.city || '', c.state || ''].filter(Boolean).join('/');
+      return [
+        c.name,
+        c.document,
+        STATUS_META[c.status]?.label || c.status,
+        c.matricula || '',
+        c.nis || '',
+        c.project_name || '',
+        phonesStr,
+        emailsStr,
+        c.bank_code || '',
+        c.bank_name || '',
+        c.bank_agency || '',
+        c.bank_account || '',
+        c.zip_code || '',
+        addr,
+        cityUf,
+        pend,
+        obs,
+      ]
+        .map(esc)
+        .join(';');
+    });
+    const csvContent = '\uFEFF' + [headers.join(';'), ...rows].join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `lista_socios_cooperativa_${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  function exportSociosPdfPrint() {
+    if (!filteredCooperados.length) {
+      alert('Nenhum sócio na listagem atual para imprimir/exportar PDF.');
+      return;
     }
+    const win = window.open('', '_blank', 'width=1100,height=800');
+    if (!win) {
+      window.print();
+      return;
+    }
+    const escHtml = (s: unknown) =>
+      String(s ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+    const rowsHtml = filteredCooperados
+      .map((c, i) => {
+        const pend = computeCooperadoPendingTags(c);
+        const bank =
+          c.bank_code || c.bank_name || c.bank_account
+            ? `${c.bank_code ? `${c.bank_code} - ` : ''}${c.bank_name || ''} ${c.bank_agency ? `Ag ${c.bank_agency}` : ''} ${c.bank_account ? `Cc ${c.bank_account}` : ''}`.trim()
+            : 'Sem conta';
+        const phone = (c.phones && c.phones[0]?.number) || c.phone || '-';
+        const email = (c.emails && c.emails[0]?.email) || c.email || '-';
+        return `<tr>
+          <td>${i + 1}</td>
+          <td><strong>${escHtml(c.name)}</strong>${c.project_name ? `<br/><small>Projeto: ${escHtml(c.project_name)}</small>` : ''}</td>
+          <td>${escHtml(c.document)}</td>
+          <td>${escHtml(c.matricula || '-')} / ${escHtml(c.nis || '-')}</td>
+          <td>${escHtml(phone)}<br/><small>${escHtml(email)}</small></td>
+          <td>${escHtml(bank)}</td>
+          <td>${escHtml(STATUS_META[c.status]?.label || c.status)}</td>
+          <td>${pend.length ? escHtml(pend.join(', ')) : 'OK'}</td>
+        </tr>`;
+      })
+      .join('');
+    win.document.write(`<!DOCTYPE html>
+      <html lang="pt-BR"><head><meta charset="utf-8"/>
+      <title>Quadro Social — Lista de Sócios</title>
+      <style>
+        body { font-family: Arial, sans-serif; color: #0F172A; margin: 24px; font-size: 11px; }
+        h1 { font-size: 16px; margin-bottom: 4px; }
+        p.meta { color: #475569; margin-top: 0; margin-bottom: 14px; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { border: 1px solid #CBD5E1; padding: 6px 8px; text-align: left; vertical-align: top; }
+        th { background: #F1F5F9; font-size: 10px; text-transform: uppercase; }
+        @media print { button.no-print { display: none; } }
+      </style></head><body>
+      <button class="no-print" onclick="window.print()" style="margin-bottom:12px;padding:8px 14px;font-weight:bold;cursor:pointer;">Imprimir / Salvar em PDF</button>
+      <h1>Relatório Oficial do Quadro de Sócios / Cooperados</h1>
+      <p class="meta">Emitido em ${new Date().toLocaleString('pt-BR')} • Total listado: ${filteredCooperados.length} sócio(s)</p>
+      <table>
+        <thead><tr><th>#</th><th>Sócio</th><th>CPF/CNPJ</th><th>Matrícula / PIS</th><th>Telefone / E-mail</th><th>Banco</th><th>Status</th><th>Pendências</th></tr></thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+      </body></html>`);
+    win.document.close();
+    setTimeout(() => win.print(), 250);
   }
 
   async function handleCreateSocio(e: React.FormEvent) {
     e.preventDefault();
+    setSocioConflictError('');
     if (!socioForm.name || !socioForm.document) {
       alert('Informe Nome/Razão Social e CPF/CNPJ do Sócio.');
       return;
     }
+    const normDoc = (socioForm.document || '').replace(/\D/g, '');
+    if (normDoc) {
+      const localDup = cooperados.find(
+        (c) => c.id !== editingSocioId && (c.document || '').replace(/\D/g, '') === normDoc
+      );
+      if (localDup) {
+        setSocioConflictError(
+          `Conflito (HTTP 409): o CPF/CNPJ informado já pertence ao sócio "${localDup.name}". Edite a ficha existente para evitar duplicidade.`
+        );
+        return;
+      }
+    }
     setSubmitting(true);
     try {
-      const validPhones = (socioForm.phones || []).filter((p) => (p.number || '').trim().length > 0);
+      const validPhones = (socioForm.phones || [])
+        .map((p) => ({
+          ...p,
+          number: (p.number || '').replace(/\D/g, ''),
+          label: (p.label || '').trim(),
+        }))
+        .filter((p) => p.number.length > 0);
       const validEmails = (socioForm.emails || []).filter((em) => (em.email || '').trim().length > 0);
       const validBanks = (socioForm.bank_accounts || []).filter((b) =>
         Boolean(
@@ -523,19 +756,15 @@ export default function CooperativaInho() {
           .join(' | ') ||
         undefined;
 
-      const notesParts = [
-        socioForm.project_name ? `Projeto: ${socioForm.project_name}` : '',
-        socioForm.nis ? `NIS: ${socioForm.nis}` : '',
-        socioForm.matricula ? `Matrícula: ${socioForm.matricula}` : '',
-        socioForm.cnae ? `CNAE: ${socioForm.cnae}` : '',
-        socioForm.endereco
-          ? `End: ${socioForm.endereco}${socioForm.numero ? `, ${socioForm.numero}` : ''}${socioForm.complemento ? ` (${socioForm.complemento})` : ''}, ${socioForm.bairro} - ${socioForm.cidade}/${socioForm.uf}`
-          : '',
+      const cleanObs = (socioForm.operational_notes || '').trim();
+      const notesSegments = [
+        cleanObs,
+        socioForm.assinatura_pendente ? '[ASSINATURA_PENDENTE]' : '',
       ].filter(Boolean);
 
       const payload = {
-        name: socioForm.name,
-        document: socioForm.document,
+        name: socioForm.name.trim(),
+        document: socioForm.document.trim(),
         birth_date: socioForm.birth_date || undefined,
         identity_number: socioForm.identity_number || undefined,
         identity_issuer: (socioForm.identity_issuer || '').trim() || undefined,
@@ -556,18 +785,18 @@ export default function CooperativaInho() {
         mother_name: socioForm.mother_name || undefined,
         father_name: socioForm.father_name || undefined,
         email: validEmails[0]?.email || socioForm.email || undefined,
-        phone: validPhones[0]?.number || socioForm.phone || undefined,
+        phone: validPhones[0]?.number || (socioForm.phone || '').replace(/\D/g, '') || undefined,
         bank_code: primaryBank?.bank_code || undefined,
         bank_name: primaryBank?.bank_name || undefined,
         bank_agency: primaryBank?.agency || undefined,
         bank_account: primaryBank?.account || undefined,
         bank_account_type: primaryBank?.account_type || undefined,
         pix_key: primaryBank?.pix_key || undefined,
-        bank_details: socioForm.bank_details || undefined,
+        bank_details: validBanks.length ? socioForm.bank_details || undefined : undefined,
         phones: validPhones,
         emails: validEmails,
         bank_accounts: validBanks,
-        notes: notesParts.join(' | ') || undefined,
+        notes: notesSegments.join(' | '),
         status: socioForm.status as any,
       };
 
@@ -580,14 +809,15 @@ export default function CooperativaInho() {
         await cooperadosApi.create(payload);
       }
 
-      setIsNewSocioOpen(false);
-      setEditingSocioId(null);
-    setCustomIssuerMode(false);
-    lastAutoCepRef.current = '';
-      setSocioForm(emptySocioForm());
+      closeAndResetSocioModal();
       await loadCooperados();
     } catch (err: any) {
-      alert(err?.message || 'Erro ao registrar sócio no Master DB');
+      const msg = String(err?.message || 'Erro ao registrar sócio no Master DB');
+      if (err?.status === 409 || /409|cpf\/cnpj j[áa] (cadastrado|pertence)|duplicad/i.test(msg)) {
+        setSocioConflictError(msg);
+      } else {
+        alert(msg);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -711,12 +941,32 @@ export default function CooperativaInho() {
             ))}
           </div>
 
-          <button
-            onClick={openNewSocioModal}
-            className="flex items-center gap-2 px-4 py-2.5 bg-neon-cyan text-white font-extrabold text-xs uppercase tracking-wider rounded-xl hover:shadow-[0_0_20px_rgba(184,134,11,0.4)] transition-all"
-          >
-            <UserPlus size={16} /> Novo Sócio
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={exportSociosPdfPrint}
+              data-testid="btn-export-socios-pdf"
+              title="Imprimir ou salvar em PDF a lista filtrada de sócios"
+              className="flex items-center gap-1.5 px-3.5 py-2.5 bg-white border border-terminal-border text-[#0F172A] hover:border-neon-cyan font-bold text-xs rounded-xl shadow-sm transition-all"
+            >
+              <Printer size={15} className="text-neon-cyan" /> Imprimir / Exportar PDF
+            </button>
+            <button
+              type="button"
+              onClick={exportSociosCsv}
+              data-testid="btn-export-socios-csv"
+              title="Exportar lista de sócios em planilha CSV (Excel)"
+              className="flex items-center gap-1.5 px-3.5 py-2.5 bg-white border border-terminal-border text-[#0F172A] hover:border-emerald-500 font-bold text-xs rounded-xl shadow-sm transition-all"
+            >
+              <Download size={15} className="text-emerald-600" /> Exportar CSV
+            </button>
+            <button
+              onClick={openNewSocioModal}
+              className="flex items-center gap-2 px-4 py-2.5 bg-neon-cyan text-white font-extrabold text-xs uppercase tracking-wider rounded-xl hover:shadow-[0_0_20px_rgba(184,134,11,0.4)] transition-all"
+            >
+              <UserPlus size={16} /> Novo Sócio
+            </button>
+          </div>
         </div>
       </div>
 
@@ -849,7 +1099,7 @@ export default function CooperativaInho() {
                                   </span>
                                 )}
                               </div>
-                              <div className="text-[10px] text-[#64748B] mt-0.5">
+                                <div className="text-[10px] text-[#64748B] mt-0.5">
                                 {coop.bank_code || coop.bank_name
                                   ? `Banco: ${coop.bank_code ? `${coop.bank_code} - ` : ''}${coop.bank_name || ''} | Ag: ${coop.bank_agency || '-'} | Cc: ${coop.bank_account || '-'}`
                                   : `PIX/Banco: ${coop.bank_details || 'Não informado'}`}
@@ -859,6 +1109,22 @@ export default function CooperativaInho() {
                                   </span>
                                 )}
                               </div>
+                              {(() => {
+                                const pendTags = computeCooperadoPendingTags(coop);
+                                if (!pendTags.length) return null;
+                                return (
+                                  <div className="flex flex-wrap gap-1 mt-1">
+                                    {pendTags.map((pt) => (
+                                      <span
+                                        key={pt}
+                                        className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-300 text-[9px] font-bold"
+                                      >
+                                        {pt}
+                                      </span>
+                                    ))}
+                                  </div>
+                                );
+                              })()}
                             </div>
                             </div>
                           </td>
@@ -1602,7 +1868,7 @@ export default function CooperativaInho() {
       {isNewSocioOpen && (
         <div className="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/50 backdrop-blur-sm p-4 overflow-y-auto">
           <div className="bg-white shadow-2xl border border-terminal-border rounded-2xl p-6 w-full max-w-4xl relative my-8 max-h-[92vh] overflow-y-auto">
-            <button onClick={() => setIsNewSocioOpen(false)} className="absolute top-4 right-4 text-[#64748B] hover:text-[#0F172A]">
+            <button type="button" onClick={closeAndResetSocioModal} className="absolute top-4 right-4 text-[#64748B] hover:text-[#0F172A]">
               <X size={20} />
             </button>
             <h2 className="text-lg font-extrabold text-[#0F172A] uppercase tracking-wider mb-1">
@@ -1622,10 +1888,54 @@ export default function CooperativaInho() {
             </datalist>
 
             <form onSubmit={handleCreateSocio} className="space-y-5 text-xs">
+              {socioConflictError && (
+                <div
+                  role="alert"
+                  data-testid="socio-conflict-alert"
+                  className="flex items-start gap-2 p-3 rounded-xl bg-red-50 border border-red-300 text-red-800 font-semibold"
+                >
+                  <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+                  <span>{socioConflictError}</span>
+                </div>
+              )}
               {/* Bloco 1: Identificação & Dados Pessoais (Data de Nascimento + Filiação) */}
               <div className="p-4 rounded-xl bg-[#F8FAFC] border border-terminal-border space-y-3">
                 <div className="text-neon-cyan font-bold uppercase tracking-wider flex items-center gap-2">
-                  <Briefcase size={14} /> 1. Dados Pessoais & Identificação (Data de Nascimento e Filiação)
+                  <Briefcase size={14} /> 1. Dados Pessoais, Matrícula e Situação
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[#64748B] mb-1 uppercase font-bold">PIS / NIS</label>
+                    <input
+                      value={socioForm.nis}
+                      onChange={(e) => setSocioForm((prev) => ({ ...prev, nis: e.target.value }))}
+                      placeholder="Número do PIS/NIS"
+                      className="w-full bg-white shadow-sm border border-terminal-border rounded-xl px-3 py-2 text-[#0F172A]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] mb-1 uppercase font-bold">Matrícula</label>
+                    <input
+                      value={socioForm.matricula}
+                      onChange={(e) => setSocioForm((prev) => ({ ...prev, matricula: e.target.value }))}
+                      placeholder="Matrícula interna"
+                      className="w-full bg-white shadow-sm border border-terminal-border rounded-xl px-3 py-2 text-[#0F172A]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] mb-1 uppercase font-bold">Situação do sócio</label>
+                    <select
+                      value={socioForm.status}
+                      onChange={(e) => setSocioForm((prev) => ({ ...prev, status: e.target.value }))}
+                      className="w-full bg-white shadow-sm border border-terminal-border rounded-xl px-3 py-2 text-[#0F172A]"
+                    >
+                      <option value="ATIVO">Sócio Ativo</option>
+                      <option value="COTAS_LIQUIDADAS">Cotas Liquidadas</option>
+                      <option value="ANALISE_COMITE">Análise Comitê</option>
+                      <option value="PROPOSTA_CADASTRADA">Proposta Cadastrada</option>
+                      <option value="DESLIGADO">Desligado (Saída da Cooperativa)</option>
+                    </select>
+                  </div>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   <div>
@@ -1757,7 +2067,7 @@ export default function CooperativaInho() {
                 <div className="p-4 rounded-xl bg-[#F8FAFC] border border-terminal-border space-y-2.5">
                   <div className="flex items-center justify-between">
                     <div className="text-neon-cyan font-bold uppercase tracking-wider flex items-center gap-1.5">
-                      <Phone size={14} /> 2A. Múltiplos Telefones
+                      <Phone size={14} /> Telefones
                     </div>
                     <button
                       type="button"
@@ -1779,10 +2089,11 @@ export default function CooperativaInho() {
                         value={ph.number}
                         onChange={(e) => {
                           const next = [...socioForm.phones];
-                          next[idx] = { ...next[idx], number: e.target.value };
+                          next[idx] = { ...next[idx], number: e.target.value.replace(/\D/g, '').slice(0, 13) };
                           setSocioForm({ ...socioForm, phones: next });
                         }}
-                        placeholder="(51) 99999-9999"
+                        placeholder="Telefone próprio (DDD + número)"
+                        inputMode="numeric"
                         className="col-span-4 bg-[#F8FAFC] border border-terminal-border rounded-lg px-2 py-1.5 text-[#0F172A]"
                       />
                       <select
@@ -1833,7 +2144,7 @@ export default function CooperativaInho() {
                 <div className="p-4 rounded-xl bg-[#F8FAFC] border border-terminal-border space-y-2.5">
                   <div className="flex items-center justify-between">
                     <div className="text-neon-cyan font-bold uppercase tracking-wider flex items-center gap-1.5">
-                      <Mail size={14} /> 2B. Múltiplos E-mails
+                      <Mail size={14} /> E-mails
                     </div>
                     <button
                       type="button"
@@ -1900,7 +2211,7 @@ export default function CooperativaInho() {
                 <div className="flex items-center justify-between">
                   <div>
                     <div className="text-neon-cyan font-bold uppercase tracking-wider flex items-center gap-2">
-                      <Landmark size={14} /> 3. Dados Bancários Estruturados (Suporte a Múltiplas Contas)
+                      <Landmark size={14} /> Contas Bancárias (opcional)
                     </div>
                     <p className="text-[11px] text-[#64748B]">
                       Número do banco, nome da instituição, agência e conta em campos separados e organizados.
@@ -1958,7 +2269,7 @@ export default function CooperativaInho() {
                             next[idx] = {
                               ...next[idx],
                               bank_code: code,
-                              bank_name: autoName || next[idx].bank_name,
+                              bank_name: code.trim() === '' ? '' : (autoName || next[idx].bank_name),
                             };
                             setSocioForm({ ...socioForm, bank_accounts: next });
                           }}
@@ -1972,7 +2283,13 @@ export default function CooperativaInho() {
                           value={ba.bank_name || ''}
                           onChange={(e) => {
                             const next = [...socioForm.bank_accounts];
-                            next[idx] = { ...next[idx], bank_name: e.target.value };
+                            const typedName = e.target.value;
+                            const autoCode = resolveBankCodeByName(typedName);
+                            next[idx] = {
+                              ...next[idx],
+                              bank_name: typedName,
+                              bank_code: autoCode && !(next[idx].bank_code || '').trim() ? autoCode : next[idx].bank_code,
+                            };
                             setSocioForm({ ...socioForm, bank_accounts: next });
                           }}
                           placeholder="Sicoob, Sicredi, BB..."
@@ -2043,7 +2360,7 @@ export default function CooperativaInho() {
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 <div className="p-4 rounded-xl bg-[#F8FAFC] border border-terminal-border space-y-3">
                   <div className="text-neon-green font-bold uppercase tracking-wider flex items-center gap-2">
-                    <MapPin size={14} /> 4. Localização (Auto-Fill CEP)
+                    <MapPin size={14} /> Endereço (preenche sozinho pelo CEP)
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
                     <div>
@@ -2187,39 +2504,25 @@ export default function CooperativaInho() {
                       </div>
                     )}
                   </div>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-                    <div>
-                      <label className="block text-[#64748B] mb-1 uppercase text-[10px]">NIS / PIS</label>
+                  <div>
+                    <label className="block text-[#64748B] mb-1 uppercase text-[10px] font-bold">Observações operacionais (curtas)</label>
+                    <textarea
+                      value={socioForm.operational_notes}
+                      onChange={(e) => setSocioForm((prev) => ({ ...prev, operational_notes: e.target.value.slice(0, 240) }))}
+                      maxLength={240}
+                      rows={2}
+                      data-testid="socio-operational-notes"
+                      placeholder="Ex.: aguardando assinatura do termo; ligar após 18h (não registre senhas)"
+                      className="w-full bg-white shadow-sm border border-terminal-border rounded-xl px-3 py-2 text-[#0F172A]"
+                    />
+                    <label className="mt-1.5 inline-flex items-center gap-1.5 text-[11px] text-[#475569] font-semibold">
                       <input
-                        value={socioForm.nis}
-                        onChange={(e) => setSocioForm({ ...socioForm, nis: e.target.value })}
-                        placeholder="Número NIS"
-                        className="w-full bg-white shadow-sm border border-terminal-border rounded-xl px-3 py-2 text-[#0F172A]"
+                        type="checkbox"
+                        checked={socioForm.assinatura_pendente}
+                        onChange={(e) => setSocioForm((prev) => ({ ...prev, assinatura_pendente: e.target.checked }))}
                       />
-                    </div>
-                    <div>
-                      <label className="block text-[#64748B] mb-1 uppercase text-[10px]">Matrícula</label>
-                      <input
-                        value={socioForm.matricula}
-                        onChange={(e) => setSocioForm({ ...socioForm, matricula: e.target.value })}
-                        placeholder="Matrícula interna"
-                        className="w-full bg-white shadow-sm border border-terminal-border rounded-xl px-3 py-2 text-[#0F172A]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[#64748B] mb-1 uppercase text-[10px]">Status Societário</label>
-                      <select
-                        value={socioForm.status}
-                        onChange={(e) => setSocioForm({ ...socioForm, status: e.target.value })}
-                        className="w-full bg-white shadow-sm border border-terminal-border rounded-xl px-3 py-2 text-[#0F172A]"
-                      >
-                        <option value="ATIVO">Sócio Ativo</option>
-                        <option value="COTAS_LIQUIDADAS">Cotas Liquidadas</option>
-                        <option value="ANALISE_COMITE">Análise Comitê</option>
-                        <option value="PROPOSTA_CADASTRADA">Proposta Cadastrada</option>
-                        <option value="DESLIGADO">Desligado (Saída da Cooperativa)</option>
-                      </select>
-                    </div>
+                      Assinatura pendente
+                    </label>
                   </div>
                 </div>
               </div>

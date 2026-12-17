@@ -40,6 +40,20 @@ COMPE_BANK_NAMES = {
 }
 
 
+def _resolve_compe_by_name(bank_name: Optional[str]) -> str:
+    if not bank_name:
+        return ""
+    import unicodedata
+    norm = unicodedata.normalize("NFKD", bank_name.strip().lower()).encode("ascii", "ignore").decode("ascii")
+    if not norm:
+        return ""
+    for code, label in COMPE_BANK_NAMES.items():
+        lbl_norm = unicodedata.normalize("NFKD", label.lower()).encode("ascii", "ignore").decode("ascii")
+        if norm == lbl_norm or (len(norm) >= 4 and (norm in lbl_norm or lbl_norm in norm)):
+            return code
+    return ""
+
+
 def sanitize_whatsapp_number(v: Optional[str]) -> Optional[str]:
     if not v:
         return None
@@ -120,19 +134,22 @@ def normalize_registration_payload(data: dict, existing_obj=None) -> dict:
         else:
             out["filiation"] = mother or father
 
-    # 2. Múltiplos Telefones
+    # 2. Múltiplos Telefones (sanitizando apenas dígitos e limpando placeholder "Telefone Próprio")
     raw_phones = out.pop("phones", None)
     if raw_phones is not None:
         cleaned_phones = []
         for idx, p in enumerate(raw_phones):
             p_dict = p.model_dump() if hasattr(p, "model_dump") else dict(p)
-            num = (p_dict.get("number") or "").strip()
-            if not num:
+            num_digits = re.sub(r"\D", "", str(p_dict.get("number") or ""))
+            if not num_digits:
                 continue
+            raw_lbl = (p_dict.get("label") or "").strip()
+            if raw_lbl.lower() in ("telefone proprio", "telefone próprio"):
+                raw_lbl = ""
             cleaned_phones.append({
-                "number": num,
+                "number": num_digits,
                 "type": (p_dict.get("type") or "PROPRIO").strip().upper(),
-                "label": (p_dict.get("label") or "").strip() or None,
+                "label": raw_lbl or None,
                 "is_whatsapp": bool(p_dict.get("is_whatsapp", True)),
                 "is_primary": bool(p_dict.get("is_primary", idx == 0)),
             })
@@ -176,11 +193,15 @@ def normalize_registration_payload(data: dict, existing_obj=None) -> dict:
             "is_primary": True,
         }], ensure_ascii=False)
 
-    # 4. Dados Bancários Estruturados & Múltiplas Contas Bancárias
+    # 4. Dados Bancários Estruturados & Múltiplas Contas Bancárias (Bidirecional COMPE <-> Nome, sem padrão fixo)
     if out.get("bank_code") and not out.get("bank_name"):
         c_code = str(out["bank_code"]).strip().zfill(3)
         if c_code in COMPE_BANK_NAMES:
             out["bank_name"] = COMPE_BANK_NAMES[c_code]
+    elif out.get("bank_name") and not out.get("bank_code"):
+        resolved_c = _resolve_compe_by_name(str(out["bank_name"]))
+        if resolved_c:
+            out["bank_code"] = resolved_c
 
     raw_banks = out.pop("bank_accounts", None)
     if raw_banks is not None:
@@ -191,6 +212,8 @@ def normalize_registration_payload(data: dict, existing_obj=None) -> dict:
             b_name = (b_dict.get("bank_name") or "").strip()
             if b_code and not b_name:
                 b_name = COMPE_BANK_NAMES.get(b_code.zfill(3), "")
+            elif b_name and not b_code:
+                b_code = _resolve_compe_by_name(b_name)
             b_ag = (b_dict.get("agency") or "").strip()
             b_acc = (b_dict.get("account") or "").strip()
             b_pix = (b_dict.get("pix_key") or "").strip()
@@ -221,6 +244,12 @@ def normalize_registration_payload(data: dict, existing_obj=None) -> dict:
                 summaries = [_format_single_bank_summary(x) for x in cleaned_banks if _format_single_bank_summary(x)]
                 if summaries:
                     out["bank_details"] = " ; ".join(summaries)
+        elif existing_obj is not None and not any(out.get(k) for k in ("bank_code", "bank_name", "bank_agency", "bank_account", "pix_key")):
+            out["bank_code"] = None
+            out["bank_name"] = None
+            out["bank_agency"] = None
+            out["bank_account"] = None
+            out["bank_details"] = None
     elif any(out.get(k) for k in ("bank_code", "bank_name", "bank_agency", "bank_account", "pix_key")):
         single_b = {
             "bank_code": out.get("bank_code"),

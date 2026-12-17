@@ -27,6 +27,7 @@ PLAN_DEFAULTS: Dict[str, Dict[str, Any]] = {
         "cooperativa_module_enabled": False,
         "turismo_module_enabled": False,
         "pdv_terminal_enabled": True,
+        "tech_services_module_enabled": False,
         "ai_tier_profile": "TUTORA_FREE",
     },
     "INHO_PRO_IA": {
@@ -38,6 +39,7 @@ PLAN_DEFAULTS: Dict[str, Dict[str, Any]] = {
         "cooperativa_module_enabled": False,
         "turismo_module_enabled": False,
         "pdv_terminal_enabled": True,
+        "tech_services_module_enabled": False,
         "ai_tier_profile": "HUB_PRO",
     },
     "INHO_COOPERATIVA_OURO": {
@@ -49,6 +51,7 @@ PLAN_DEFAULTS: Dict[str, Dict[str, Any]] = {
         "cooperativa_module_enabled": True,
         "turismo_module_enabled": True,
         "pdv_terminal_enabled": True,
+        "tech_services_module_enabled": False,
         "ai_tier_profile": "HUB_ENTERPRISE",
     },
     "INHO_PILOTO_CUSTOM": {
@@ -60,6 +63,7 @@ PLAN_DEFAULTS: Dict[str, Dict[str, Any]] = {
         "cooperativa_module_enabled": True,
         "turismo_module_enabled": False,
         "pdv_terminal_enabled": False,
+        "tech_services_module_enabled": False,
         "ai_tier_profile": "PILOTO_CUSTOM",
     },
 }
@@ -100,6 +104,8 @@ def _ensure_inho_governance_schema(db: Session) -> None:
         "ALTER TABLE inho.businesses ADD COLUMN IF NOT EXISTS cooperativa_module_enabled BOOLEAN NOT NULL DEFAULT FALSE",
         "ALTER TABLE inho.businesses ADD COLUMN IF NOT EXISTS turismo_module_enabled BOOLEAN NOT NULL DEFAULT FALSE",
         "ALTER TABLE inho.businesses ADD COLUMN IF NOT EXISTS pdv_terminal_enabled BOOLEAN NOT NULL DEFAULT TRUE",
+        "ALTER TABLE inho.businesses ADD COLUMN IF NOT EXISTS tech_services_module_enabled BOOLEAN NOT NULL DEFAULT FALSE",
+        "ALTER TABLE inho.businesses ADD COLUMN IF NOT EXISTS infinitepay_module_enabled BOOLEAN NOT NULL DEFAULT FALSE",
         "ALTER TABLE inho.businesses ADD COLUMN IF NOT EXISTS monthly_ai_quota INTEGER NOT NULL DEFAULT 500",
         "ALTER TABLE inho.businesses ADD COLUMN IF NOT EXISTS monthly_ai_used INTEGER NOT NULL DEFAULT 0",
         "ALTER TABLE inho.businesses ADD COLUMN IF NOT EXISTS ai_tier_profile VARCHAR(30) NOT NULL DEFAULT 'TUTORA_FREE'",
@@ -216,6 +222,7 @@ class CreateInhoNodeSchema(BaseModel):
     cooperativa_module_enabled: Optional[bool] = None
     turismo_module_enabled: Optional[bool] = None
     pdv_terminal_enabled: Optional[bool] = None
+    tech_services_module_enabled: Optional[bool] = None
 
 
 class PatchNodeEntitlementsSchema(BaseModel):
@@ -232,6 +239,8 @@ class PatchNodeEntitlementsSchema(BaseModel):
     cooperativa_module_enabled: Optional[bool] = None
     turismo_module_enabled: Optional[bool] = None
     pdv_terminal_enabled: Optional[bool] = None
+    tech_services_module_enabled: Optional[bool] = None
+    infinitepay_module_enabled: Optional[bool] = None
     apply_tier_defaults: bool = False
 
 
@@ -281,7 +290,8 @@ async def list_inho_nodes(
             f"SELECT id, user_id, name, cnpj, category, plan_tier, billing_cycle, vertical_type, "
             f"max_operators, ai_rag_enabled, ai_rag_max_chunks, cbm_predictive_enabled, "
             f"cooperativa_module_enabled, turismo_module_enabled, pdv_terminal_enabled, "
-            f"monthly_ai_quota, monthly_ai_used, ai_tier_profile, subscription_status, created_at "
+            f"monthly_ai_quota, monthly_ai_used, ai_tier_profile, subscription_status, created_at, "
+            f"tech_services_module_enabled, infinitepay_module_enabled "
             f"FROM {biz_tbl} ORDER BY created_at DESC"
         )
     ).fetchall()
@@ -351,6 +361,8 @@ async def list_inho_nodes(
             "cooperativa_module_enabled": bool(b[12]),
             "turismo_module_enabled": bool(b[13]),
             "pdv_terminal_enabled": True if b[14] is None else bool(b[14]),
+            "tech_services_module_enabled": bool(b[20]) if len(b) > 20 else False,
+            "infinitepay_module_enabled": bool(b[21]) if len(b) > 21 else False,
             "monthly_ai_quota": int(b[15] or 0),
             "monthly_ai_used": int(b[16] or 0),
             "ai_tier_profile": str(b[17] or "NONE"),
@@ -417,6 +429,7 @@ async def create_inho_node(
         "VAREJO_PDV": "MERCADOS_E_AFINS",
         "TURISMO": "TURISMO",
         "SERVICOS_B2B": "SERVICOS",
+        "TECH_SAAS_B2B": "SERVICOS",
     }
     db_category = cat_map.get(vert, "OUTROS")
 
@@ -433,6 +446,7 @@ async def create_inho_node(
     coop_en = data.cooperativa_module_enabled if data.cooperativa_module_enabled is not None else (defaults["cooperativa_module_enabled"] or vert == "COOPERATIVISMO")
     tur_en = data.turismo_module_enabled if data.turismo_module_enabled is not None else (defaults["turismo_module_enabled"] or vert == "TURISMO")
     pos_en = data.pdv_terminal_enabled if data.pdv_terminal_enabled is not None else defaults["pdv_terminal_enabled"]
+    tech_en = data.tech_services_module_enabled if data.tech_services_module_enabled is not None else (defaults.get("tech_services_module_enabled", False) or vert == "TECH_SAAS_B2B")
 
     try:
         db.execute(
@@ -454,9 +468,9 @@ async def create_inho_node(
             text(
                 f"INSERT INTO {biz_tbl} (id, user_id, name, cnpj, category, cashflow_horizon_months, plan_tier, billing_cycle, "
                 "vertical_type, max_operators, ai_rag_enabled, ai_rag_max_chunks, cbm_predictive_enabled, cooperativa_module_enabled, "
-                "turismo_module_enabled, pdv_terminal_enabled, monthly_ai_quota, monthly_ai_used, ai_tier_profile, "
+                "turismo_module_enabled, pdv_terminal_enabled, tech_services_module_enabled, monthly_ai_quota, monthly_ai_used, ai_tier_profile, "
                 "subscription_status, entitlements_customized, created_at, updated_at) "
-                "VALUES (:bid, :uid, :bname, :cnpj, :cat, 6, :tier, :cycle, :vert, :max_ops, :rag, :rag_max, :cbm, :coop, :tur, :pos, :quota, 0, :prof, 'active', :cust, :now, :now)"
+                "VALUES (:bid, :uid, :bname, :cnpj, :cat, 6, :tier, :cycle, :vert, :max_ops, :rag, :rag_max, :cbm, :coop, :tur, :pos, :tech, :quota, 0, :prof, 'active', :cust, :now, :now)"
             ),
             {
                 "bid": biz_id,
@@ -474,6 +488,7 @@ async def create_inho_node(
                 "coop": coop_en,
                 "tur": tur_en,
                 "pos": pos_en,
+                "tech": tech_en,
                 "quota": ai_quota,
                 "prof": defaults["ai_tier_profile"],
                 "cust": True,
@@ -568,6 +583,8 @@ async def patch_node_entitlements(
         ("cooperativa_module_enabled", data.cooperativa_module_enabled),
         ("turismo_module_enabled", data.turismo_module_enabled),
         ("pdv_terminal_enabled", data.pdv_terminal_enabled),
+        ("tech_services_module_enabled", data.tech_services_module_enabled),
+        ("infinitepay_module_enabled", data.infinitepay_module_enabled),
     ]
 
     for col_name, val in scalar_fields:
@@ -582,6 +599,7 @@ async def patch_node_entitlements(
             "VAREJO_PDV": "MERCADOS_E_AFINS",
             "TURISMO": "TURISMO",
             "SERVICOS_B2B": "SERVICOS",
+            "TECH_SAAS_B2B": "SERVICOS",
         }
         mapped_cat = vert_map.get(data.vertical_type.strip().upper())
         if mapped_cat:

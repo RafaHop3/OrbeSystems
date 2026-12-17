@@ -34,6 +34,7 @@ FEATURE_LABELS_PT: Dict[str, str] = {
     "turismo_module_enabled": "Módulo INHO Turismo, Milhas e Omnichannel",
     "pdv_terminal_enabled": "Integração PDV Avançado com Stripe Terminal (Smart POS)",
     "tech_services_module_enabled": "Módulo INHO Tech & Serviços B2B (Contratos MRR, Projetos, SLA e Teto MEI)",
+    "infinitepay_module_enabled": "Checkout Híbrido InfinitePay BYOA (PIX Taxa Zero e Link Parcelado)",
 }
 
 FEATURE_RECOMMENDED_PLAN: Dict[str, str] = {
@@ -43,6 +44,7 @@ FEATURE_RECOMMENDED_PLAN: Dict[str, str] = {
     "turismo_module_enabled": "Enterprise & Corporativo ou Vertical Turismo",
     "pdv_terminal_enabled": "INHO Essencial / Pro + OrBrick-IA",
     "tech_services_module_enabled": "Vertical INHO Tech & Serviços B2B / Enterprise",
+    "infinitepay_module_enabled": "INHO Pro + OrBrick-IA / Enterprise (BYOA InfinitePay)",
 }
 
 
@@ -82,6 +84,7 @@ def resolve_business_entitlements(biz: Business) -> Dict[str, Any]:
             "turismo_module_enabled": bool(getattr(biz, "turismo_module_enabled", False)),
             "pdv_terminal_enabled": bool(getattr(biz, "pdv_terminal_enabled", True)),
             "tech_services_module_enabled": tech_flag,
+            "infinitepay_module_enabled": bool(getattr(biz, "infinitepay_module_enabled", False)),
         }
 
     if tier in ("INHO_COOPERATIVA_OURO", "INHO_ENTERPRISE"):
@@ -100,6 +103,7 @@ def resolve_business_entitlements(biz: Business) -> Dict[str, Any]:
             "turismo_module_enabled": True,
             "pdv_terminal_enabled": True,
             "tech_services_module_enabled": tech_flag or vert == "TECH_SAAS_B2B",
+            "infinitepay_module_enabled": bool(getattr(biz, "infinitepay_module_enabled", False)),
         }
 
     if tier == "INHO_PRO_IA":
@@ -119,6 +123,7 @@ def resolve_business_entitlements(biz: Business) -> Dict[str, Any]:
             "turismo_module_enabled": bool(getattr(biz, "turismo_module_enabled", False)) or cat == "TURISMO",
             "pdv_terminal_enabled": True,
             "tech_services_module_enabled": tech_flag or vert == "TECH_SAAS_B2B",
+            "infinitepay_module_enabled": bool(getattr(biz, "infinitepay_module_enabled", False)),
         }
 
     # Default: INHO_ESSENCIAL
@@ -143,6 +148,7 @@ def resolve_business_entitlements(biz: Business) -> Dict[str, Any]:
         "turismo_module_enabled": tur_ok,
         "pdv_terminal_enabled": True,
         "tech_services_module_enabled": tech_flag or vert == "TECH_SAAS_B2B",
+            "infinitepay_module_enabled": bool(getattr(biz, "infinitepay_module_enabled", False)),
     }
 
 

@@ -24,6 +24,7 @@ export default function BillingPage() {
     const [loading, setLoading] = useState(true);
     const [activeTab, setActiveTab] = useState<string>('ALL');
     const [searchTerm, setSearchTerm] = useState('');
+    const [destFilter, setDestFilter] = useState<string>('ALL');
 
     // Modals & Drawers
     const [showCreateModal, setShowCreateModal] = useState(false);
@@ -195,7 +196,9 @@ export default function BillingPage() {
             inv.customer_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
             (inv.customer_email && inv.customer_email.toLowerCase().includes(searchTerm.toLowerCase())) ||
             (inv.description && inv.description.toLowerCase().includes(searchTerm.toLowerCase()));
-        return matchesTab && matchesSearch;
+        const prov = (inv.gateway_provider || (inv.external_payment_id?.startsWith('pay_') ? 'ASAAS' : 'LOCAL')).toUpperCase();
+        const matchesDest = destFilter === 'ALL' || prov === destFilter;
+        return matchesTab && matchesSearch && matchesDest;
     });
 
     const getStatusBadge = (status: string) => {
@@ -317,6 +320,19 @@ export default function BillingPage() {
                             </button>
                         ))}
                     </div>
+
+                    <select
+                        aria-label="Conta de destino"
+                        data-testid="billing-destination-filter"
+                        value={destFilter}
+                        onChange={(e) => setDestFilter(e.target.value)}
+                        className="bg-inho-dark border border-inho-border rounded-xl px-3 py-2 text-xs font-bold text-[#0F172A]"
+                    >
+                        <option value="ALL">Conta de destino: Todas</option>
+                        <option value="ASAAS">Conta de destino: Asaas</option>
+                        <option value="INFINITEPAY">Conta de destino: InfinitePay</option>
+                        <option value="LOCAL">Conta de destino: PIX Local</option>
+                    </select>
 
                     {/* Search */}
                     <div className="flex items-center gap-2 bg-inho-dark border border-inho-border rounded-xl px-4 py-2 w-full md:w-72">
@@ -519,6 +535,31 @@ export default function BillingPage() {
                                         onChange={(e) => setForm({ ...form, customer_email: e.target.value })}
                                         className="w-full bg-inho-dark border border-inho-border rounded-xl px-4 py-2.5 text-sm text-[#0F172A] outline-none focus:border-inho-gold"
                                     />
+                                </div>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-4">
+                                <div>
+                                    <label className="text-xs text-inho-muted font-mono mb-1 block">CPF / CNPJ do Pagador</label>
+                                    <input
+                                        type="text"
+                                        placeholder="Somente números (Asaas PIX/Boleto)"
+                                        value={form.customer_doc}
+                                        onChange={(e) => setForm({ ...form, customer_doc: e.target.value.replace(/\D/g, '').slice(0, 14) })}
+                                        className="w-full bg-inho-dark border border-inho-border rounded-xl px-4 py-2.5 text-sm text-[#0F172A] outline-none focus:border-inho-gold font-mono"
+                                    />
+                                </div>
+
+                                <div>
+                                    <label className="text-xs text-inho-muted font-mono mb-1 block">Forma de Cobrança</label>
+                                    <select
+                                        value={form.payment_method}
+                                        onChange={(e) => setForm({ ...form, payment_method: e.target.value })}
+                                        className="w-full bg-inho-dark border border-inho-border rounded-xl px-4 py-2.5 text-sm text-[#0F172A] outline-none focus:border-inho-gold"
+                                    >
+                                        <option value="PIX">PIX (QR Code + Copia e Cola)</option>
+                                        <option value="BOLETO">Boleto Registrado (Asaas)</option>
+                                    </select>
                                 </div>
                             </div>
 
