@@ -2,9 +2,9 @@
   "bomFormat": "CycloneDX",
   "specVersion": "1.4",
   "version": 1,
-  "serialNumber": "urn:uuid:958a9787-69f6-473c-a434-f8b9852dee91",
+  "serialNumber": "urn:uuid:f2196154-4a93-4a32-ad05-f001b9ad307a",
   "metadata": {
-    "timestamp": "2026-12-17T22:48:09.386532+00:00",
+    "timestamp": "2026-12-31T22:05:47.062012+00:00",
     "component": {
       "type": "application",
       "name": "orbe-systems-api",
@@ -115,8 +115,8 @@
     {
       "type": "library",
       "name": "annotated-types",
-      "version": "0.8.0",
-      "purl": "pkg:pypi/annotated-types@0.8.0",
+      "version": "0.9.0",
+      "purl": "pkg:pypi/annotated-types@0.9.0",
       "licenses": [
         {
           "license": {
@@ -133,15 +133,15 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "137cffb8adab68d937a7412338a7e3d8209ce4c4706bbe47c02dd0dd6d8d922c"
+          "content": "738643a6e7f13985cded6e861a73f488ac4c24ec7e8df1263d63357342060f4a"
         }
       ]
     },
     {
       "type": "library",
       "name": "anyio",
-      "version": "4.16.0",
-      "purl": "pkg:pypi/anyio@4.16.0",
+      "version": "4.17.0",
+      "purl": "pkg:pypi/anyio@4.17.0",
       "licenses": [
         {
           "license": {
@@ -153,15 +153,15 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "763bcc43e42ab91cb96cef23b94602ea87d11b6d335bbbf503cc817769dd36ea"
+          "content": "2cd7a23d910bf8d0bd06415b9c61e7919d7d49a5d0e2e0756b70f3371f26100f"
         }
       ]
     },
     {
       "type": "library",
       "name": "APScheduler",
-      "version": "3.11.3",
-      "purl": "pkg:pypi/apscheduler@3.11.3",
+      "version": "3.11.4",
+      "purl": "pkg:pypi/apscheduler@3.11.4",
       "licenses": [
         {
           "license": {
@@ -173,7 +173,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "055d75586c1e290720f5dfff04a99a1c52b422a7c66e1979a5e61e41a88304ad"
+          "content": "8ea5b6365b9186c443895dadb13b583b7b9d5034945306da5a37af210d36f3e9"
         }
       ]
     },
@@ -230,8 +230,8 @@
     {
       "type": "library",
       "name": "attrs",
-      "version": "26.1.0",
-      "purl": "pkg:pypi/attrs@26.1.0",
+      "version": "26.2.0",
+      "purl": "pkg:pypi/attrs@26.2.0",
       "licenses": [
         {
           "license": {
@@ -243,7 +243,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "44e56d70a67536dfce5a4e3e625826241d4bec67cf7a52503f3b185fff09574c"
+          "content": "6b3e4545165bfc99cf4903fe7eefff04574ea038f50f060a3bdcf71a1f759560"
         }
       ]
     },
@@ -435,8 +435,8 @@
     {
       "type": "library",
       "name": "cloudinary",
-      "version": "1.48.0",
-      "purl": "pkg:pypi/cloudinary@1.48.0",
+      "version": "1.49.0",
+      "purl": "pkg:pypi/cloudinary@1.49.0",
       "licenses": [
         {
           "license": {
@@ -453,7 +453,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "fcc88ad4796c82af2aedbbb829bb8d0b490845de1b2685b5cc7ffc6ce9ddcdf8"
+          "content": "599990c7220f94f59a010f722d4c11521b2d9aea259b7b60a9df1566bfae93f6"
         }
       ]
     },
@@ -635,8 +635,8 @@
     {
       "type": "library",
       "name": "fastapi-cli",
-      "version": "0.0.34",
-      "purl": "pkg:pypi/fastapi-cli@0.0.34",
+      "version": "0.0.35",
+      "purl": "pkg:pypi/fastapi-cli@0.0.35",
       "licenses": [
         {
           "license": {
@@ -653,7 +653,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ddb434aebf0d852df2dc9a2965792374a076b44aad933bd860e9260bc580b5a1"
+          "content": "0bf5d387ed04054daec5d992ab9f0ac38f747e394455e128402d087ba36a7066"
         }
       ]
     },
@@ -1155,8 +1155,8 @@
     {
       "type": "library",
       "name": "psycopg",
-      "version": "3.3.10",
-      "purl": "pkg:pypi/psycopg@3.3.10",
+      "version": "3.3.11",
+      "purl": "pkg:pypi/psycopg@3.3.11",
       "licenses": [
         {
           "license": {
@@ -1173,15 +1173,15 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1cb04a56299402bad74655b35aebf1d203c03427464e87297f5f51df65c55f9f"
+          "content": "0575871257ecea6478cdc6392b6503922590d6a66c9c277d2226758c7e258f84"
         }
       ]
     },
     {
       "type": "library",
       "name": "psycopg-binary",
-      "version": "3.3.10",
-      "purl": "pkg:pypi/psycopg-binary@3.3.10",
+      "version": "3.3.11",
+      "purl": "pkg:pypi/psycopg-binary@3.3.11",
       "licenses": [
         {
           "license": {
@@ -1198,7 +1198,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "847b3a9ac5c83371ae9a1a60d5d482467e32d567dafb5ca0262ecb6a5464eb05"
+          "content": "c6375d762ee6962ceb6c8d74d4a167b665c13e56a991e597a58415cb90217bd8"
         }
       ]
     },
@@ -1355,8 +1355,8 @@
     {
       "type": "library",
       "name": "Pygments",
-      "version": "2.21.0",
-      "purl": "pkg:pypi/pygments@2.21.0",
+      "version": "2.21.1",
+      "purl": "pkg:pypi/pygments@2.21.1",
       "licenses": [
         {
           "license": {
@@ -1373,7 +1373,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "39ad1340ec049ea0d7ab88aa4fe6b672c9bf2abf60e6eaa15c195315e0d50f33"
+          "content": "c5afa29dc11ab540f16d76ebcf565809791e6270a3f1f90450c7d04f228fbafb"
         }
       ]
     },
@@ -1860,8 +1860,8 @@
     {
       "type": "library",
       "name": "typer",
-      "version": "0.29.4",
-      "purl": "pkg:pypi/typer@0.29.4",
+      "version": "0.35.0",
+      "purl": "pkg:pypi/typer@0.35.0",
       "licenses": [
         {
           "license": {
@@ -1878,7 +1878,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3ac653b8aac602d8bac69a32e0749dac4ff54642f6570b56451dedc4f77a92df"
+          "content": "926e8213653592f588de9f3b7b3e650060482661b3a944ee97e6a868164d8569"
         }
       ]
     },
