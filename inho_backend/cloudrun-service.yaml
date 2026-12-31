@@ -1,0 +1,66 @@
+# ══════════════════════════════════════════════════════════════════════════════
+# Orbe INHO Backend — Cloud Run Always Free Standby Service Manifest (us-east1)
+# - Imagem direta do GitHub Container Registry (ghcr.io) — ZERO Artifact Registry
+# - minScale: "0" / maxScale: "1" (custo fixo R$ 0 em cold standby)
+# - Segredos sensíveis devem ser injetados via Cloud Secret Manager (nunca plaintext)
+# Uso após publicar imagem no ghcr.io e criar os segredos no Secret Manager:
+#   gcloud run services replace inho_backend/cloudrun-service.yaml \
+#     --project="orbe-inho-prod-2026" --region="us-east1" --quiet
+# ══════════════════════════════════════════════════════════════════════════════
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: inho-backend-standby
+  labels:
+    app.kubernetes.io/name: inho-backend
+    app.kubernetes.io/part-of: orbe-systems
+    orbe.systems/tier: always-free-standby
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: "0"
+        autoscaling.knative.dev/maxScale: "1"
+        run.googleapis.com/cpu-throttling: "true"
+        run.googleapis.com/execution-environment: gen2
+    spec:
+      containerConcurrency: 80
+      timeoutSeconds: 60
+      containers:
+        - name: inho-backend
+          image: ghcr.io/rafahop3/inho-backend:latest
+          ports:
+            - name: http1
+              containerPort: 8000
+          resources:
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          env:
+            - name: APP_ENV
+              value: "production"
+            - name: ENV
+              value: "production"
+            - name: SCHEMA
+              value: "inho"
+            - name: SMTP_PORT
+              value: "587"
+            - name: SMTP_USE_TLS
+              value: "true"
+            - name: SMTP_FROM_EMAIL
+              value: "faturamento@orbesystems.com.br"
+            - name: CF_WORKERS_AI_EMBEDDING_MODEL
+              value: "@cf/baai/bge-m3"
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            periodSeconds: 30
+            failureThreshold: 3
