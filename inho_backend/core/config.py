@@ -79,6 +79,17 @@ class Settings(BaseSettings):
     SELF_URL: str = "http://localhost:8000/health"
     KEEP_ALIVE_ENABLED: bool = False       # enable only in production
 
+    # ── SMTP Transacional (orbesystems.com.br — sem credenciais hardcoded) ─
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM_EMAIL: str = "faturamento@orbesystems.com.br"
+    SMTP_FROM_NAME: str = "Orbe Systems"
+    SMTP_USE_TLS: bool = True
+    SMTP_USE_SSL: bool = False
+    SMTP_TIMEOUT: float = 10.0
+
     class Config:
         env_file = ".env"
         env_file_encoding = "utf-8"

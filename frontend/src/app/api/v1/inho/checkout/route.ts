@@ -88,7 +88,17 @@ export async function POST(request: Request) {
       });
     }
 
-    // ── 2. Fallback Sandbox / Dev ──────────────────────────────────────────
+    // ── 2. Fallback Sandbox / Dev (estritamente bloqueado em produção) ──────
+    if (process.env.NODE_ENV === 'production') {
+      return NextResponse.json(
+        {
+          error:
+            'Gateway de pagamento indisponível: STRIPE_SECRET_KEY não configurada em produção (sessões simuladas cs_test_mock bloqueadas).',
+        },
+        { status: 503 }
+      );
+    }
+
     const mockSessionId = `cs_test_mock_${Date.now()}`;
     const fallbackUrl = `https://inho.orbesystems.com.br/bem-vindo?session_id=${mockSessionId}&email=${encodeURIComponent(email)}&business=${encodeURIComponent(business_name)}&plan=${encodeURIComponent(normTier)}`;
 

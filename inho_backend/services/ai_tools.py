@@ -279,8 +279,8 @@ async def search_tenant_rag(
     query: str,
     top_k: int = 5,
 ) -> Dict[str, Any]:
-    """Tool 6: Hybrid RRF (pgvector cosine + lexical) RAG search strictly within business_id."""
-    from services.ai_agent import rank_tenant_rag_hybrid_rrf
+    """Tool 6: Hybrid RRF (Cloudflare Workers AI + pgvector cosine + lexical) RAG search strictly within business_id."""
+    from services.ai_agent import async_rank_tenant_rag_hybrid_rrf
 
     b_uuid = _safe_uuid(business_id)
     if not b_uuid or not (query or "").strip():
@@ -306,7 +306,7 @@ async def search_tenant_rag(
         }
         for ch in rows
     ]
-    ranked = rank_tenant_rag_hybrid_rrf(query, raw_chunks, top_k=top_k)
+    ranked = await async_rank_tenant_rag_hybrid_rrf(query, raw_chunks, top_k=top_k)
     return {
         "tool": "search_tenant_rag",
         "count": len(ranked),

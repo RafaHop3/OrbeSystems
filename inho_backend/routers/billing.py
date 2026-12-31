@@ -1,6 +1,8 @@
 from sqlalchemy import cast, String
+import os
 import uuid
 import urllib.parse
+import httpx
 from datetime import datetime, timezone
 from decimal import Decimal
 from typing import List, Optional
@@ -666,10 +668,14 @@ async def notify_whatsapp(
         raise HTTPException(status_code=404, detail="Cobrança não encontrada")
 
     from services.messaging import format_whatsapp_phone
-    
-    phone = format_whatsapp_phone(invoice.customer_phone or "")
+
+    fallback_default = os.getenv("ORBE_DEFAULT_WHATSAPP", "").strip()
+    phone = format_whatsapp_phone(invoice.customer_phone or fallback_default)
     if not phone:
-        phone = "5511999999999" # Default fallback for testing
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Telefone do cliente não cadastrado na cobrança (e ORBE_DEFAULT_WHATSAPP não configurado).",
+        )
 
     due_str = invoice.due_date.strftime("%d/%m/%Y")
     amt_str = f"R$ {invoice.amount:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
@@ -692,16 +698,17 @@ async def notify_whatsapp(
     wa_url = f"https://wa.me/{phone}?text={encoded_msg}"
 
     # Auto-dispatch using internal Baileys Zero-Cost microservice
-    import httpx
+    baileys_url = os.getenv("BAILEYS_INTERNAL_URL", "http://orbe_whatsapp:3001/send")
     try:
         async with httpx.AsyncClient() as client:
             await client.post(
-                "http://orbe_whatsapp:3001/send",
+                baileys_url,
                 json={"phone": phone, "message": msg},
                 timeout=5.0
             )
     except Exception as e:
-        print(f"Failed to trigger local Baileys WhatsApp bot: {e}")
+        import logging as _lg
+        _lg.getLogger("inho.billing").warning("Falha ao acionar bot Baileys WhatsApp: %s", e)
 
     # Log notification
     invoice.notification_count += 1
@@ -724,6 +731,8 @@ async def notify_email(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
+    from services.messaging import async_send_smtp_email
+
     business = await _get_user_business(db, current_user)
     result = await db.execute(
         select(BillingInvoice).where(
@@ -735,22 +744,37 @@ async def notify_email(
     if not invoice:
         raise HTTPException(status_code=404, detail="Cobrança não encontrada")
 
-    email = invoice.customer_email or f"cliente_{str(invoice.id)[:6]}@cliente.com"
+    email = (invoice.customer_email or "").strip()
+    if not email or "@" not in email:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="E-mail do cliente não cadastrado ou inválido nesta cobrança.",
+        )
+
     due_str = invoice.due_date.strftime("%d/%m/%Y")
     amt_str = f"R$ {invoice.amount:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    subject = f"Aviso de Cobrança — {business.name}"
 
     msg = (
-        f"Assunto: Notice de Cobrança - {business.name}\n\n"
         f"Prezado(a) {invoice.customer_name},\n\n"
         f"Comunicamos o envio da sua cobrança com vencimento em {due_str}.\n"
         f"Valor: {amt_str}\n\n"
         f"Chave PIX: {invoice.pix_code}\n\n"
-        f"Atenciosamente,\n{business.name}"
+        f"Atenciosamente,\n{business.name}\n"
+        "Enviado via Orbe Systems (orbesystems.com.br)"
     )
 
-    invoice.notification_count += 1
-    invoice.last_notification_sent_at = datetime.now(timezone.utc)
-    await db.commit()
+    smtp_result = await async_send_smtp_email(
+        to_email=email,
+        subject=subject,
+        body_text=msg,
+    )
+    delivery_status = str(smtp_result.get("status") or "FAILED")
+    now_utc = datetime.now(timezone.utc)
+    if delivery_status == "SENT":
+        invoice.notification_count += 1
+        invoice.last_notification_sent_at = now_utc
+        await db.commit()
 
     return BillingNotificationOut(
         invoice_id=invoice.id,
@@ -758,8 +782,8 @@ async def notify_email(
         recipient=email,
         whatsapp_url=None,
         message_body=msg,
-        sent_at=invoice.last_notification_sent_at,
-        status="SENT"
+        sent_at=invoice.last_notification_sent_at or now_utc,
+        status=delivery_status
     )
 
 @router.get("/{invoice_id}/receipt/pdf")
@@ -943,12 +967,14 @@ async def webhook_reconcile_billing(
         invoice.updated_by_name = "Stripe Webhook (System Auto-Clear)"
         
         # Dispatch Async Notifications (Email/WA Receipt)
-        phone = (invoice.customer_phone or "5511999999999").replace("+", "").replace("-", "").replace(" ", "")
+        raw_phone = (invoice.customer_phone or os.getenv("ORBE_DEFAULT_WHATSAPP", "")).strip()
+        phone = raw_phone.replace("+", "").replace("-", "").replace(" ", "") if raw_phone else ""
         business = await db.execute(select(Business).where(Business.id == invoice.business_id))
         biz_obj = business.scalars().first()
         b_name = biz_obj.name if biz_obj else "Orbe Systems"
-        
-        asyncio.create_task(async_dispatch_whatsapp_receipt(phone, invoice.customer_name, invoice.amount, b_name))
+
+        if phone:
+            asyncio.create_task(async_dispatch_whatsapp_receipt(phone, invoice.customer_name, invoice.amount, b_name))
         asyncio.create_task(async_dispatch_email_receipt(payload.email, invoice.customer_name, invoice.amount, b_name))
         
         # Log resolution
@@ -1698,9 +1724,11 @@ async def stripe_billing_webhook(
                     invoices_cleared += 1
 
                     # Async receipt
-                    phone = (inv.customer_phone or "5511999999999").replace("+", "").replace("-", "").replace(" ", "")
+                    raw_phone = (inv.customer_phone or os.getenv("ORBE_DEFAULT_WHATSAPP", "")).strip()
+                    phone = raw_phone.replace("+", "").replace("-", "").replace(" ", "") if raw_phone else ""
                     b_name = target_biz.name if target_biz else "Orbe Systems"
-                    asyncio.create_task(async_dispatch_whatsapp_receipt(phone, inv.customer_name, inv.amount, b_name))
+                    if phone:
+                        asyncio.create_task(async_dispatch_whatsapp_receipt(phone, inv.customer_name, inv.amount, b_name))
                     asyncio.create_task(async_dispatch_email_receipt(email, inv.customer_name, inv.amount, b_name))
 
             # Auditoria

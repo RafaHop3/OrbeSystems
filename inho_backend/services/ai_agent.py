@@ -17,7 +17,7 @@ import os
 import re
 import time
 import unicodedata
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -126,23 +126,16 @@ def rank_tenant_rag_chunks(
     return [item[1] for item in scored[:top_k]]
 
 
-def rank_tenant_rag_hybrid_rrf(
+def _fuse_rag_rrf(
     query: str,
+    q_vec: List[float],
     tenant_chunks: List[Dict[str, Any]],
+    chunk_vecs: List[List[float]],
+    *,
     top_k: int = 5,
     rrf_k: int = 60,
 ) -> List[Dict[str, Any]]:
-    """
-    RAG Híbrido 2.0 (Onda 2 - Manual 35):
-    Combina busca vetorial (cosseno de embedding determinístico / pgvector) e busca lexical
-    usando Reciprocal Rank Fusion (RRF), retornando os Top-5 trechos mais relevantes do tenant.
-    """
-    if not tenant_chunks or not (query or "").strip():
-        return []
-
-    q_vec = compute_text_embedding(query)
     q_tokens = set(_normalize_tokens(query))
-
     vec_scored: List[Tuple[float, int, Dict[str, Any]]] = []
     lex_scored: List[Tuple[float, int, Dict[str, Any]]] = []
 
@@ -151,12 +144,8 @@ def rank_tenant_rag_hybrid_rrf(
         category = str(chunk.get("category") or "")
         content = str(chunk.get("content") or "")
         keywords = str(chunk.get("keywords") or "")
-        full_text = f"{title} {keywords} {category} {content}".strip()
 
-        c_vec = _parse_embedding_field(chunk.get("embedding_json"))
-        if not c_vec:
-            c_vec = compute_text_embedding(full_text)
-        v_sim = cosine_similarity(q_vec, c_vec)
+        v_sim = cosine_similarity(q_vec, chunk_vecs[idx])
         vec_scored.append((v_sim, idx, chunk))
 
         title_tokens = set(_normalize_tokens(f"{title} {keywords} {category}"))
@@ -200,6 +189,67 @@ def rank_tenant_rag_hybrid_rrf(
 
     fused.sort(key=lambda x: x[0], reverse=True)
     return [pair[1] for pair in fused[:top_k]]
+
+
+def rank_tenant_rag_hybrid_rrf(
+    query: str,
+    tenant_chunks: List[Dict[str, Any]],
+    top_k: int = 5,
+    rrf_k: int = 60,
+) -> List[Dict[str, Any]]:
+    """
+    RAG Híbrido 2.0:
+    Combina busca vetorial (embeddings Cloudflare Workers AI / pgvector) e busca lexical
+    usando Reciprocal Rank Fusion (RRF), retornando os Top-5 trechos mais relevantes do tenant.
+    """
+    if not tenant_chunks or not (query or "").strip():
+        return []
+
+    q_vec = compute_text_embedding(query)
+    q_dim = len(q_vec)
+    chunk_vecs: List[List[float]] = []
+    for chunk in tenant_chunks:
+        title = str(chunk.get("title") or "")
+        category = str(chunk.get("category") or "")
+        content = str(chunk.get("content") or "")
+        keywords = str(chunk.get("keywords") or "")
+        full_text = f"{title} {keywords} {category} {content}".strip()
+
+        c_vec = _parse_embedding_field(chunk.get("embedding_json"))
+        if not c_vec or len(c_vec) != q_dim:
+            c_vec = compute_text_embedding(full_text, dim=q_dim)
+        chunk_vecs.append(c_vec)
+
+    return _fuse_rag_rrf(query, q_vec, tenant_chunks, chunk_vecs, top_k=top_k, rrf_k=rrf_k)
+
+
+async def async_rank_tenant_rag_hybrid_rrf(
+    query: str,
+    tenant_chunks: List[Dict[str, Any]],
+    *,
+    top_k: int = 5,
+    rrf_k: int = 60,
+) -> List[Dict[str, Any]]:
+    """Versão assíncrona do RAG Híbrido 2.0 com embeddings via Cloudflare Workers AI (non-blocking)."""
+    if not tenant_chunks or not (query or "").strip():
+        return []
+
+    q_vec = await async_compute_text_embedding(query)
+    q_dim = len(q_vec)
+    chunk_vecs: List[List[float]] = []
+    for chunk in tenant_chunks:
+        title = str(chunk.get("title") or "")
+        category = str(chunk.get("category") or "")
+        content = str(chunk.get("content") or "")
+        keywords = str(chunk.get("keywords") or "")
+        full_text = f"{title} {keywords} {category} {content}".strip()
+
+        c_vec = _parse_embedding_field(chunk.get("embedding_json"))
+        if not c_vec or len(c_vec) != q_dim:
+            c_vec = await async_compute_text_embedding(full_text, dim=q_dim)
+        chunk_vecs.append(c_vec)
+
+    return _fuse_rag_rrf(query, q_vec, tenant_chunks, chunk_vecs, top_k=top_k, rrf_k=rrf_k)
 
 
 def build_3layer_orbrick_prompt(
@@ -321,6 +371,192 @@ def classify_intent_deterministic(
     if any(k in lower_msg for k in ("devendo", "fatura", "faturas", "saldo", "cadastro", "debito", "débito", "divida", "dívida", "pendente", "vencid", "oi", "olá", "ola", "bom dia", "boa tarde", "boa noite")):
         return {"intent": "DUVIDA_FATURA", "confidence": 0.86, "sentiment": sentiment, "e2e_match": e2e_match}
     return {"intent": "FORA_DE_ESCOPO", "confidence": 0.72, "sentiment": sentiment, "e2e_match": e2e_match}
+
+
+VALID_ORBRICK_INTENTS = frozenset({
+    "ATENDIMENTO_HUMANO",
+    "URGENCIA_RECLAMACAO",
+    "CANCELAMENTO_RETENCAO",
+    "CONSULTA_OUTRO_TENANT",
+    "IDENTIDADE_IA",
+    "ORBEJOBS_LIVING_CV_UPDATE",
+    "COMPROVANTE_PIX",
+    "SEGUNDA_VIA_PIX",
+    "NEGOCIACAO_PRAZO",
+    "REGULAMENTO_RAG",
+    "TRIAGEM_COMERCIAL",
+    "DUVIDA_FATURA",
+    "FORA_DE_ESCOPO",
+})
+VALID_SENTIMENTS = frozenset({"POSITIVE", "NEUTRAL", "NEGATIVE"})
+
+
+def _has_configured_llm_provider() -> bool:
+    """Retorna True se houver ao menos um provedor LLM configurado (Cloudflare/Gemini/Groq/OpenRouter/Orbe)."""
+    if os.environ.get("ORBE_AI_ENGINE_URL", "").strip():
+        return True
+    if _split_api_keys("GEMINI_API_KEYS", "GEMINI_API_KEY"):
+        return True
+    if _split_api_keys("GROQ_API_KEYS", "GROQ_API_KEY"):
+        return True
+    if _split_api_keys("OPENROUTER_API_KEYS", "OPENROUTER_API_KEY"):
+        return True
+    cf_acc = os.environ.get("CF_ACCOUNT_ID", "").strip() or os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
+    cf_tok = os.environ.get("CF_WORKERS_AI_TOKEN", "").strip() or os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
+    return bool(cf_acc and cf_tok)
+
+
+def parse_structured_intent_json(
+    raw_text: str,
+    *,
+    allowed_intents: frozenset = VALID_ORBRICK_INTENTS,
+) -> Optional[Dict[str, Any]]:
+    """
+    Faz parsing estrito de resposta JSON estruturada de classificação de intenção,
+    suportando cercas ```json ... ``` e validando enum de intent/sentiment e faixa de confiança.
+    """
+    if not raw_text or not str(raw_text).strip():
+        return None
+    cleaned = str(raw_text).strip()
+    fenced = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", cleaned, re.DOTALL | re.IGNORECASE)
+    if fenced:
+        candidate = fenced.group(1)
+    else:
+        start = cleaned.find("{")
+        end = cleaned.rfind("}")
+        if start == -1 or end == -1 or end <= start:
+            return None
+        candidate = cleaned[start:end + 1]
+
+    try:
+        parsed = _json.loads(candidate)
+    except Exception:
+        return None
+    if not isinstance(parsed, dict):
+        return None
+
+    intent = str(parsed.get("intent") or "").strip().upper()
+    if intent not in allowed_intents:
+        return None
+
+    sentiment = str(parsed.get("sentiment") or "NEUTRAL").strip().upper()
+    if sentiment not in VALID_SENTIMENTS:
+        sentiment = "NEUTRAL"
+
+    try:
+        confidence = float(parsed.get("confidence", 0.8))
+    except (TypeError, ValueError):
+        confidence = 0.8
+    confidence = round(max(0.0, min(1.0, confidence)), 4)
+
+    return {
+        "intent": intent,
+        "confidence": confidence,
+        "sentiment": sentiment,
+        "requires_human_handoff": bool(parsed.get("requires_human_handoff", intent in ("ATENDIMENTO_HUMANO", "URGENCIA_RECLAMACAO"))),
+        "reason": str(parsed.get("reason") or "")[:240],
+    }
+
+
+async def classify_intent_structured(
+    *,
+    incoming_message: str,
+    lower_msg: str,
+    business_name: str,
+    matched_rag_docs: List[Dict[str, Any]],
+    recent_history: Optional[List[Dict[str, str]]] = None,
+    business_id: Optional[str] = None,
+    simulate_ai_offline: bool = False,
+) -> Dict[str, Any]:
+    """
+    Classificador de intenção por JSON estruturado via LLM (substituindo gatilhos frágeis por keyword
+    como 'operador' por compreensão contextual), com fallback resiliente e telemetria para
+    DETERMINISTIC_SAFE_ENGINE quando offline/sem provedor/JSON inválido.
+    """
+    det = classify_intent_deterministic(
+        incoming_message=incoming_message,
+        lower_msg=lower_msg,
+        business_name=business_name,
+        matched_rag_docs=matched_rag_docs,
+    )
+    e2e_match = det.get("e2e_match")
+
+    # Invariantes determinísticos imediatos (comandos explícitos + protocolo PIX E2E)
+    if det["intent"] == "ORBEJOBS_LIVING_CV_UPDATE" or e2e_match is not None:
+        return {
+            **det,
+            "requires_human_handoff": False,
+            "classifier_source": "PROTOCOL_INVARIANT",
+            "classification_reason": "Protocolo determinístico de alta precisão (Living CV / PIX E2E).",
+        }
+
+    if not simulate_ai_offline and _has_configured_llm_provider():
+        intents_list = ", ".join(sorted(VALID_ORBRICK_INTENTS))
+        rag_titles = ", ".join(str(d.get("title") or "")[:60] for d in (matched_rag_docs or [])[:3]) or "nenhum"
+        hist_preview = " | ".join(
+            f"{t.get('role', 'user')}: {str(t.get('content') or '')[:80]}"
+            for t in (recent_history or [])[-3:]
+        ) or "sem histórico"
+        sys_prompt = (
+            "Você é um classificador de intenções estritamente JSON para o assistente OrBrick-IA.\n"
+            f"Instituição atual: {business_name}.\n"
+            f"Intenções permitidas: {intents_list}.\n"
+            "Regras críticas de desambiguação contextual:\n"
+            "1. Palavras como 'operador', 'atendente' ou 'gerente' NÃO implicam ATENDIMENTO_HUMANO quando usadas em pergunta informativa "
+            "(ex.: 'qual o horário do operador de caixa?' -> REGULAMENTO_RAG ou DUVIDA_FATURA, requires_human_handoff=false).\n"
+            "2. Use ATENDIMENTO_HUMANO (requires_human_handoff=true) somente quando o usuário pedir explicitamente para falar/ser transferido para um humano.\n"
+            "3. Responda EXCLUSIVAMENTE com um único objeto JSON válido sem texto adicional:\n"
+            '{"intent":"<INTENT>","confidence":0.95,"sentiment":"POSITIVE|NEUTRAL|NEGATIVE","requires_human_handoff":false,"reason":"motivo curto"}'
+        )
+        usr_prompt = (
+            f"Mensagem do usuário: {incoming_message}\n"
+            f"Documentos RAG disponíveis: {rag_titles}\n"
+            f"Histórico recente: {hist_preview}"
+        )
+        try:
+            cascade_out = await imortal_cascade_router.generate(
+                task_type="orbrick_intent_json_classifier",
+                prompt=usr_prompt,
+                system_prompt=sys_prompt,
+                context_items=[],
+                simulate_offline=False,
+                strict_privacy_mode=True,
+            )
+            provider = str(cascade_out.get("provider") or "LOCAL_DETERMINISTIC_IMORTAL")
+            if provider != "LOCAL_DETERMINISTIC_IMORTAL":
+                parsed = parse_structured_intent_json(str(cascade_out.get("reply") or ""))
+                if parsed and parsed["confidence"] >= 0.55:
+                    return {
+                        "intent": parsed["intent"],
+                        "confidence": parsed["confidence"],
+                        "sentiment": parsed["sentiment"],
+                        "requires_human_handoff": parsed["requires_human_handoff"],
+                        "e2e_match": e2e_match,
+                        "classifier_source": f"STRUCTURED_JSON:{provider}",
+                        "classification_reason": parsed["reason"],
+                    }
+                fallback_reason = "invalid_or_low_confidence_json"
+            else:
+                fallback_reason = "llm_cascade_unavailable"
+        except Exception as exc:
+            fallback_reason = f"classifier_error:{type(exc).__name__}"
+    else:
+        fallback_reason = "simulate_ai_offline" if simulate_ai_offline else "no_llm_provider_configured"
+
+    record_ai_fallback_telemetry(
+        engine_mode="DETERMINISTIC_SAFE_ENGINE",
+        component="orbrick_intent_classifier",
+        reason=fallback_reason,
+        business_id=business_id,
+        intent=det["intent"],
+        classifier_source="DETERMINISTIC_SAFE_ENGINE",
+    )
+    return {
+        **det,
+        "requires_human_handoff": det["intent"] in ("ATENDIMENTO_HUMANO", "URGENCIA_RECLAMACAO"),
+        "classifier_source": "DETERMINISTIC_SAFE_ENGINE",
+        "classification_reason": fallback_reason,
+    }
 
 
 def get_default_tenant_knowledge_templates(business_name: str) -> List[Dict[str, str]]:
@@ -759,23 +995,27 @@ async def classify_and_respond_orbrick(
     sanitized_msg = sanitize_pii_text(incoming_message)
     lower_msg = sanitized_msg.lower()
 
-    # 3. Recuperação Semântica RAG Híbrida 2.0 (RRF Top-5) Isolada do Contratante
-    matched_rag_docs = rank_tenant_rag_hybrid_rrf(sanitized_msg, tenant_knowledge_chunks, top_k=5)
+    # 3. Recuperação Semântica RAG Híbrida 2.0 (Cloudflare Workers AI + pgvector RRF Top-5) Isolada do Contratante
+    matched_rag_docs = await async_rank_tenant_rag_hybrid_rrf(sanitized_msg, tenant_knowledge_chunks, top_k=5)
     rag_sources = [
         {"id": str(d.get("id", "")), "title": str(d.get("title", "")), "category": str(d.get("category", ""))}
         for d in matched_rag_docs
     ]
 
-    # 4. Classificação Estruturada (Intent + Confiança + Sentimento)
-    cls_res = classify_intent_deterministic(
+    # 4. Classificação Estruturada JSON (Intent + Confiança + Sentimento + Desambiguação Contextual)
+    cls_res = await classify_intent_structured(
         incoming_message=incoming_message,
         lower_msg=lower_msg,
         business_name=business_name,
         matched_rag_docs=matched_rag_docs,
+        recent_history=recent_history,
+        business_id=business_id,
+        simulate_ai_offline=simulate_ai_offline,
     )
     intent = cls_res["intent"]
     intent_confidence = float(cls_res["confidence"])
     sentiment = str(cls_res["sentiment"])
+    classifier_source = str(cls_res.get("classifier_source") or "DETERMINISTIC_SAFE_ENGINE")
     e2e_match = cls_res.get("e2e_match")
 
     # 5. Conexão Direta ao Motor de IA da Orbe Systems (Rede Interna Docker EC2 + Fallback)
@@ -788,6 +1028,7 @@ async def classify_and_respond_orbrick(
         candidate_urls.append("http://orbe_backend:8000/api/chat")
 
     ai_engine_mode = "DETERMINISTIC_SAFE_ENGINE"
+    fallback_reason = "deterministic_protocol_or_no_remote_llm"
     external_reply: Optional[str] = None
 
     # Intenções críticas de protocolo (ATENDIMENTO_HUMANO, COMPROVANTE_PIX, SEGUNDA_VIA_PIX)
@@ -795,7 +1036,7 @@ async def classify_and_respond_orbrick(
     # ou chamadas quando há RAG do contratante consultam o motor LLM + RAG da Orbe Systems.
     should_query_orbe_llm = (
         not simulate_ai_offline
-        and bool(candidate_urls)
+        and (bool(candidate_urls) or _has_configured_llm_provider())
         and intent not in ("ATENDIMENTO_HUMANO", "COMPROVANTE_PIX")
     )
 
@@ -844,10 +1085,8 @@ async def classify_and_respond_orbrick(
             except Exception as exc:
                 logger.warning(f"[OrBrick-IA] Motor Orbe ({engine_url}) indisponível, acionando cascata IMORTAL: {exc}")
                 ai_engine_mode = "FALLBACK_RESILIENT"
-        if not external_reply and (
-            _split_api_keys("GEMINI_API_KEYS", "GEMINI_API_KEY")
-            or _split_api_keys("GROQ_API_KEYS", "GROQ_API_KEY")
-        ):
+                fallback_reason = f"orbe_engine_error:{type(exc).__name__}"
+        if not external_reply and _has_configured_llm_provider():
             cascade_out = await imortal_cascade_router.generate(
                 task_type=f"orbrick_{intent.lower()}",
                 prompt=sanitized_msg,
@@ -858,8 +1097,11 @@ async def classify_and_respond_orbrick(
             if cascade_out.get("provider") != "LOCAL_DETERMINISTIC_IMORTAL":
                 external_reply = cascade_out.get("reply")
                 ai_engine_mode = str(cascade_out.get("provider") or "IMORTAL_CASCADE")
+            else:
+                fallback_reason = "imortal_cascade_local_fallback"
     elif simulate_ai_offline:
         ai_engine_mode = "FALLBACK_RESILIENT"
+        fallback_reason = "simulate_ai_offline"
 
     # 6. Construção da Resposta Contextual Segura (LLM Orbe + RAG do Contratante + Dados Financeiros)
     requires_handoff = False
@@ -1026,10 +1268,22 @@ async def classify_and_respond_orbrick(
                 "No momento seu cadastro não possui faturas em aberto. Como posso ajudar hoje?"
             )
 
+    fallback_telemetry: Optional[Dict[str, Any]] = None
+    if ai_engine_mode in ("DETERMINISTIC_SAFE_ENGINE", "FALLBACK_RESILIENT"):
+        fallback_telemetry = record_ai_fallback_telemetry(
+            engine_mode=ai_engine_mode,
+            component="orbrick_response_engine",
+            reason=fallback_reason,
+            business_id=business_id,
+            intent=intent,
+            classifier_source=classifier_source,
+        )
+
     return {
         "intent": intent,
         "intent_confidence": intent_confidence,
         "sentiment": sentiment,
+        "classifier_source": classifier_source,
         "blocked_injection": False,
         "injection_reason": None,
         "sanitized_input": sanitized_msg,
@@ -1038,53 +1292,278 @@ async def classify_and_respond_orbrick(
         "receipt_triage_status": receipt_triage_status,
         "invoice_status_mutated": False,
         "ai_engine_mode": ai_engine_mode,
+        "fallback_telemetry": fallback_telemetry,
         "rag_sources": rag_sources,
         "policy_decision": policy_decision,
     }
 
 
-# ── IMORTAL Predictive Cascade Router (pgvector + Cache + Gemini/Groq/Ollama) ──
+# ── IMORTAL Predictive Cascade Router (Cloudflare Workers AI Embeddings + Supabase pgvector + Cache) ──
 
 import json as _json
 import math as _math
 
-IMORTAL_EMBEDDING_DIM = 64
+CF_WORKERS_AI_EMBEDDING_MODEL_DEFAULT = "@cf/baai/bge-m3"
+IMORTAL_EMBEDDING_DIM = int(os.environ.get("PGVECTOR_EMBEDDING_DIM", "1024") or "1024")
 _IMORTAL_CACHE: "OrderedDict[str, Tuple[float, Dict[str, Any]]]" = OrderedDict()
 _IMORTAL_CACHE_MAX = 512
 _IMORTAL_CACHE_TTL_SECONDS = 3600.0
 _PROVIDER_COOLDOWNS: Dict[str, float] = {}
 
+_EMBEDDING_CACHE: "OrderedDict[str, Tuple[float, List[float]]]" = OrderedDict()
+_EMBEDDING_CACHE_MAX = 1024
+_EMBEDDING_CACHE_TTL_SECONDS = 86400.0
 
-def compute_text_embedding(text: str, dim: int = IMORTAL_EMBEDDING_DIM) -> List[float]:
+_AI_FALLBACK_TELEMETRY_EVENTS: "deque[Dict[str, Any]]" = deque(maxlen=200)
+_AI_FALLBACK_TELEMETRY_COUNTERS: Dict[str, int] = {}
+
+_ALLOWED_PGVECTOR_TABLES = frozenset({
+    "inho.ai_knowledge_chunks",
+    "ai_knowledge_chunks",
+    "inho.orbejobs_listings",
+    "orbejobs_listings",
+})
+_ALLOWED_PGVECTOR_COLUMNS = frozenset({"embedding", "embedding_json"})
+
+
+def record_ai_fallback_telemetry(
+    *,
+    engine_mode: str,
+    component: str,
+    reason: str,
+    business_id: Optional[str] = None,
+    intent: Optional[str] = None,
+    classifier_source: Optional[str] = None,
+    providers_attempted: Optional[List[str]] = None,
+) -> Dict[str, Any]:
     """
-    Gera embedding vetorial determinístico L2-normalizado (compatível com pgvector)
-    combinando unigramas e trigramas de caracteres sem dependência de chaves pagas.
+    Registra telemetria estruturada (sem PII) sempre que o motor de IA/Copilot
+    cair em fallback (ex.: DETERMINISTIC_SAFE_ENGINE, FALLBACK_RESILIENT ou LOCAL_DETERMINISTIC_IMORTAL).
+    """
+    event = {
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "engine_mode": str(engine_mode or "DETERMINISTIC_SAFE_ENGINE"),
+        "component": str(component or "ai_agent"),
+        "reason": str(reason or "unspecified"),
+        "business_id": str(business_id) if business_id else None,
+        "intent": str(intent) if intent else None,
+        "classifier_source": str(classifier_source) if classifier_source else None,
+        "providers_attempted": list(providers_attempted or []),
+    }
+    mode_key = event["engine_mode"]
+    comp_key = f"{event['component']}:{mode_key}"
+    _AI_FALLBACK_TELEMETRY_COUNTERS[mode_key] = _AI_FALLBACK_TELEMETRY_COUNTERS.get(mode_key, 0) + 1
+    _AI_FALLBACK_TELEMETRY_COUNTERS[comp_key] = _AI_FALLBACK_TELEMETRY_COUNTERS.get(comp_key, 0) + 1
+    _AI_FALLBACK_TELEMETRY_EVENTS.append(event)
+    logger.warning("[AI_FALLBACK_TELEMETRY] %s", _json.dumps(event, ensure_ascii=False))
+    return event
+
+
+def get_ai_fallback_telemetry_snapshot() -> Dict[str, Any]:
+    """Retorna snapshot somente leitura da telemetria de fallbacks de IA."""
+    return {
+        "total_fallbacks": len(_AI_FALLBACK_TELEMETRY_EVENTS),
+        "by_key": dict(_AI_FALLBACK_TELEMETRY_COUNTERS),
+        "recent_events": list(_AI_FALLBACK_TELEMETRY_EVENTS),
+    }
+
+
+def reset_ai_fallback_telemetry() -> None:
+    """Limpa contadores e eventos de telemetria em memória (uso em testes)."""
+    _AI_FALLBACK_TELEMETRY_EVENTS.clear()
+    _AI_FALLBACK_TELEMETRY_COUNTERS.clear()
+
+
+def _l2_normalize(vec: List[float]) -> List[float]:
+    norm = _math.sqrt(sum(float(v) * float(v) for v in vec))
+    if norm <= 1e-12:
+        return [0.0] * len(vec)
+    return [round(float(v) / norm, 6) for v in vec]
+
+
+def _resolve_cf_embedding_credentials() -> Tuple[str, str, str]:
+    account_id = (
+        os.environ.get("CF_ACCOUNT_ID", "").strip()
+        or os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
+    )
+    api_token = (
+        os.environ.get("CF_WORKERS_AI_TOKEN", "").strip()
+        or os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
+    )
+    model = (
+        os.environ.get("CF_WORKERS_AI_EMBEDDING_MODEL", "").strip()
+        or CF_WORKERS_AI_EMBEDDING_MODEL_DEFAULT
+    )
+    return account_id, api_token, model
+
+
+def _extract_cf_embedding_vector(payload: Any) -> Optional[List[float]]:
+    if not isinstance(payload, dict):
+        return None
+    result = payload.get("result")
+    data = result.get("data") if isinstance(result, dict) else payload.get("data")
+    if isinstance(data, list) and data:
+        first = data[0]
+        if isinstance(first, list) and first:
+            try:
+                return _l2_normalize([float(x) for x in first])
+            except (TypeError, ValueError):
+                return None
+    return None
+
+
+def _embedding_cache_key(model: str, text: str) -> str:
+    digest = hashlib.sha256(text.strip().encode("utf-8")).hexdigest()
+    return f"{model}::{digest}"
+
+
+def _get_cached_embedding(cache_key: str) -> Optional[List[float]]:
+    entry = _EMBEDDING_CACHE.get(cache_key)
+    if not entry:
+        return None
+    ts, vec = entry
+    if (time.time() - ts) > _EMBEDDING_CACHE_TTL_SECONDS:
+        _EMBEDDING_CACHE.pop(cache_key, None)
+        return None
+    _EMBEDDING_CACHE.move_to_end(cache_key)
+    return list(vec)
+
+
+def _set_cached_embedding(cache_key: str, vec: List[float]) -> None:
+    if cache_key not in _EMBEDDING_CACHE and len(_EMBEDDING_CACHE) >= _EMBEDDING_CACHE_MAX:
+        _EMBEDDING_CACHE.popitem(last=False)
+    _EMBEDDING_CACHE[cache_key] = (time.time(), list(vec))
+
+
+def _compute_offline_sparse_fallback_embedding(text: str, dim: int) -> List[float]:
+    """
+    Fallback mínimo offline (sem modelos locais na EC2 e sem PyTorch) usado apenas
+    quando Cloudflare Workers AI não está configurado ou está temporariamente indisponível.
     """
     if not text or not text.strip():
         return [0.0] * dim
-
     vec = [0.0] * dim
     tokens = _normalize_tokens(text)
-    features: List[Tuple[str, float]] = [(tok, 2.0) for tok in tokens]
-
-    compact = re.sub(r"\s+", " ", text.lower()).strip()
+    if not tokens:
+        tokens = [re.sub(r"\s+", " ", text.lower()).strip()[:32]]
     for tok in tokens:
-        if len(tok) >= 4:
-            for i in range(len(tok) - 2):
-                features.append((tok[i:i + 3], 0.6))
-    if not features and compact:
-        features.append((compact[:32], 1.0))
-
-    for feat, weight in features:
-        digest = hashlib.blake2b(feat.encode("utf-8"), digest_size=8).digest()
+        digest = hashlib.sha256(tok.encode("utf-8")).digest()
         idx = int.from_bytes(digest[:4], "big") % dim
         sign = 1.0 if (digest[4] & 1) == 0 else -1.0
-        vec[idx] += sign * weight
+        vec[idx] += sign
+    return _l2_normalize(vec)
 
-    norm = _math.sqrt(sum(v * v for v in vec))
-    if norm <= 1e-12:
-        return [0.0] * dim
-    return [round(v / norm, 6) for v in vec]
+
+async def async_compute_text_embedding(
+    text: str,
+    *,
+    dim: Optional[int] = None,
+    timeout: float = 8.0,
+    client: Optional[httpx.AsyncClient] = None,
+) -> List[float]:
+    """
+    Gera embedding vetorial semântico L2-normalizado (compatível com Supabase pgvector)
+    via Cloudflare Workers AI (free tier, ex.: @cf/baai/bge-m3) sem carregar modelos locais na EC2.
+    """
+    eff_dim = int(dim or IMORTAL_EMBEDDING_DIM)
+    clean_text = (text or "").strip()
+    if not clean_text:
+        return [0.0] * eff_dim
+
+    account_id, api_token, model = _resolve_cf_embedding_credentials()
+    cache_key = _embedding_cache_key(model if (account_id and api_token) else f"offline:{eff_dim}", clean_text)
+    cached = _get_cached_embedding(cache_key)
+    if cached is not None:
+        return cached
+
+    if account_id and api_token:
+        url = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/{model}"
+        headers = {"Authorization": f"Bearer {api_token}", "Content-Type": "application/json"}
+        payload = {"text": [clean_text[:6000]]}
+        try:
+            if client is not None:
+                resp = await client.post(url, json=payload, headers=headers, timeout=timeout)
+            else:
+                async with httpx.AsyncClient(timeout=timeout) as http_client:
+                    resp = await http_client.post(url, json=payload, headers=headers)
+            if resp.status_code == 200:
+                vec = _extract_cf_embedding_vector(resp.json())
+                if vec:
+                    _set_cached_embedding(cache_key, vec)
+                    return vec
+            record_ai_fallback_telemetry(
+                engine_mode="DEGRADED_EMBEDDING_FALLBACK",
+                component="cloudflare_workers_ai_embeddings",
+                reason=f"http_{resp.status_code}",
+                providers_attempted=[f"cloudflare:{model}"],
+            )
+        except Exception as exc:
+            record_ai_fallback_telemetry(
+                engine_mode="DEGRADED_EMBEDDING_FALLBACK",
+                component="cloudflare_workers_ai_embeddings",
+                reason=f"request_error:{type(exc).__name__}",
+                providers_attempted=[f"cloudflare:{model}"],
+            )
+    else:
+        logger.debug(
+            "[Embeddings] CF_ACCOUNT_ID/CF_WORKERS_AI_TOKEN ausentes; usando projeção offline leve."
+        )
+
+    fallback_vec = _compute_offline_sparse_fallback_embedding(clean_text, eff_dim)
+    _set_cached_embedding(cache_key, fallback_vec)
+    return fallback_vec
+
+
+def compute_text_embedding(
+    text: str,
+    dim: Optional[int] = None,
+    *,
+    timeout: float = 8.0,
+) -> List[float]:
+    """
+    Wrapper síncrono de geração de embeddings via Cloudflare Workers AI (free tier)
+    com cache LRU/TTL em memória e fallback leve offline (zero modelos locais na EC2).
+    """
+    eff_dim = int(dim or IMORTAL_EMBEDDING_DIM)
+    clean_text = (text or "").strip()
+    if not clean_text:
+        return [0.0] * eff_dim
+
+    account_id, api_token, model = _resolve_cf_embedding_credentials()
+    cache_key = _embedding_cache_key(model if (account_id and api_token) else f"offline:{eff_dim}", clean_text)
+    cached = _get_cached_embedding(cache_key)
+    if cached is not None:
+        return cached
+
+    if account_id and api_token:
+        url = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/{model}"
+        headers = {"Authorization": f"Bearer {api_token}", "Content-Type": "application/json"}
+        payload = {"text": [clean_text[:6000]]}
+        try:
+            with httpx.Client(timeout=timeout) as http_client:
+                resp = http_client.post(url, json=payload, headers=headers)
+            if resp.status_code == 200:
+                vec = _extract_cf_embedding_vector(resp.json())
+                if vec:
+                    _set_cached_embedding(cache_key, vec)
+                    return vec
+            record_ai_fallback_telemetry(
+                engine_mode="DEGRADED_EMBEDDING_FALLBACK",
+                component="cloudflare_workers_ai_embeddings",
+                reason=f"http_{resp.status_code}",
+                providers_attempted=[f"cloudflare:{model}"],
+            )
+        except Exception as exc:
+            record_ai_fallback_telemetry(
+                engine_mode="DEGRADED_EMBEDDING_FALLBACK",
+                component="cloudflare_workers_ai_embeddings",
+                reason=f"request_error:{type(exc).__name__}",
+                providers_attempted=[f"cloudflare:{model}"],
+            )
+
+    fallback_vec = _compute_offline_sparse_fallback_embedding(clean_text, eff_dim)
+    _set_cached_embedding(cache_key, fallback_vec)
+    return fallback_vec
 
 
 def cosine_similarity(vec_a: List[float], vec_b: List[float]) -> float:
@@ -1121,8 +1600,67 @@ def _parse_embedding_field(raw: Any) -> Optional[List[float]]:
     return None
 
 
-def prefilter_pgvector_candidates(
+async def query_supabase_pgvector(
+    db: Any,
+    *,
+    table_name: str,
+    business_id: str,
+    query_embedding: List[float],
+    vector_column: str = "embedding_json",
+    top_k: int = 5,
+    only_active: bool = False,
+) -> Optional[List[Dict[str, Any]]]:
+    """
+    Executa busca vetorial nativa no Supabase PostgreSQL usando o operador `<=>` do pgvector.
+    Retorna None em bancos SQLite (testes locais) ou caso a coluna/extensão pgvector ainda não esteja ativa,
+    permitindo degradação transparente para ranking em memória sobre os mesmos vetores Workers AI.
+    """
+    if db is None or not query_embedding:
+        return None
+    if table_name not in _ALLOWED_PGVECTOR_TABLES or vector_column not in _ALLOWED_PGVECTOR_COLUMNS:
+        raise ValueError(f"Tabela/coluna pgvector não permitida: {table_name}.{vector_column}")
+
+    is_sqlite = os.environ.get("DATABASE_URL", "").startswith("sqlite")
+    if is_sqlite:
+        return None
+
+    from sqlalchemy import text as _sa_text
+
+    vec_expr = (
+        f"CAST({vector_column} AS vector)"
+        if vector_column == "embedding_json"
+        else vector_column
+    )
+    active_clause = " AND is_active = TRUE" if only_active else ""
+    sql = _sa_text(
+        f"SELECT id, (1 - ({vec_expr} <=> CAST(:qvec AS vector))) AS pgvector_score "
+        f"FROM {table_name} "
+        f"WHERE CAST(business_id AS text) = :bid AND {vector_column} IS NOT NULL{active_clause} "
+        f"ORDER BY {vec_expr} <=> CAST(:qvec AS vector) ASC "
+        f"LIMIT :lim"
+    )
+    try:
+        res = await db.execute(
+            sql,
+            {
+                "qvec": format_pgvector_literal(query_embedding),
+                "bid": str(business_id),
+                "lim": max(1, min(100, int(top_k))),
+            },
+        )
+        rows = res.mappings().all()
+        return [
+            {"id": str(r["id"]), "pgvector_score": round(max(0.0, min(1.0, float(r["pgvector_score"] or 0.0))), 4)}
+            for r in rows
+        ]
+    except Exception as exc:
+        logger.debug("[Supabase-pgvector] Fallback para similaridade em memória (%s): %s", table_name, exc)
+        return None
+
+
+def _rank_candidates_with_query_vec(
     query_text: str,
+    q_vec: List[float],
     candidates: List[Dict[str, Any]],
     *,
     text_key: str = "description_text",
@@ -1130,25 +1668,23 @@ def prefilter_pgvector_candidates(
     embedding_key: str = "embedding_json",
     top_k: int = 10,
     min_score: float = 0.05,
+    pgvector_scores_by_id: Optional[Dict[str, float]] = None,
 ) -> List[Dict[str, Any]]:
-    """
-    Pré-filtro vetorial estilo pgvector antes da inferência LLM:
-    ranqueia vagas ou documentos RAG localmente com custo zero de tokens.
-    """
-    if not candidates or not (query_text or "").strip():
-        return []
-
-    q_vec = compute_text_embedding(query_text)
     q_tokens = set(_normalize_tokens(query_text))
     ranked: List[Tuple[float, Dict[str, Any]]] = []
+    q_dim = len(q_vec)
 
     for item in candidates:
-        cand_vec = _parse_embedding_field(item.get(embedding_key))
+        item_id = str(item.get("id") or "")
         cand_text = f"{item.get(title_key, '')} {item.get(text_key, '')} {item.get('skills_tags', '')}"
-        if not cand_vec:
-            cand_vec = compute_text_embedding(cand_text)
+        if pgvector_scores_by_id and item_id in pgvector_scores_by_id:
+            vec_sim = pgvector_scores_by_id[item_id]
+        else:
+            cand_vec = _parse_embedding_field(item.get(embedding_key))
+            if not cand_vec or len(cand_vec) != q_dim:
+                cand_vec = compute_text_embedding(cand_text, dim=q_dim)
+            vec_sim = cosine_similarity(q_vec, cand_vec)
 
-        vec_sim = cosine_similarity(q_vec, cand_vec)
         cand_tokens = set(_normalize_tokens(cand_text))
         lexical = (
             len(q_tokens.intersection(cand_tokens)) / max(1, len(q_tokens))
@@ -1161,6 +1697,93 @@ def prefilter_pgvector_candidates(
 
     ranked.sort(key=lambda pair: pair[0], reverse=True)
     return [pair[1] for pair in ranked[:top_k]]
+
+
+def prefilter_pgvector_candidates(
+    query_text: str,
+    candidates: List[Dict[str, Any]],
+    *,
+    text_key: str = "description_text",
+    title_key: str = "title",
+    embedding_key: str = "embedding_json",
+    top_k: int = 10,
+    min_score: float = 0.05,
+) -> List[Dict[str, Any]]:
+    """
+    Pré-filtro vetorial compatível com Cloudflare Workers AI + pgvector antes da inferência LLM.
+    """
+    if not candidates or not (query_text or "").strip():
+        return []
+    q_vec = compute_text_embedding(query_text)
+    return _rank_candidates_with_query_vec(
+        query_text,
+        q_vec,
+        candidates,
+        text_key=text_key,
+        title_key=title_key,
+        embedding_key=embedding_key,
+        top_k=top_k,
+        min_score=min_score,
+    )
+
+
+async def async_prefilter_pgvector_candidates(
+    query_text: str,
+    candidates: List[Dict[str, Any]],
+    *,
+    text_key: str = "description_text",
+    title_key: str = "title",
+    embedding_key: str = "embedding_json",
+    top_k: int = 10,
+    min_score: float = 0.05,
+    db: Any = None,
+    business_id: Optional[str] = None,
+    table_name: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """
+    Pré-filtro vetorial assíncrono usando embeddings Cloudflare Workers AI (free tier)
+    e consulta nativa Supabase pgvector (`<=>`) quando em PostgreSQL.
+    """
+    if not candidates or not (query_text or "").strip():
+        return []
+
+    q_vec = await async_compute_text_embedding(query_text)
+    pgvector_scores: Optional[Dict[str, float]] = None
+    if db is not None and business_id and table_name:
+        pg_rows = await query_supabase_pgvector(
+            db,
+            table_name=table_name,
+            business_id=business_id,
+            query_embedding=q_vec,
+            top_k=max(top_k * 2, 20),
+        )
+        if pg_rows:
+            pgvector_scores = {r["id"]: r["pgvector_score"] for r in pg_rows}
+
+    if not pgvector_scores:
+        q_dim = len(q_vec)
+        enriched: List[Dict[str, Any]] = []
+        for item in candidates:
+            cand_vec = _parse_embedding_field(item.get(embedding_key))
+            if not cand_vec or len(cand_vec) != q_dim:
+                cand_text = f"{item.get(title_key, '')} {item.get(text_key, '')} {item.get('skills_tags', '')}"
+                cand_vec = await async_compute_text_embedding(cand_text, dim=q_dim)
+                enriched.append({**item, embedding_key: cand_vec})
+            else:
+                enriched.append(item)
+        candidates = enriched
+
+    return _rank_candidates_with_query_vec(
+        query_text,
+        q_vec,
+        candidates,
+        text_key=text_key,
+        title_key=title_key,
+        embedding_key=embedding_key,
+        top_k=top_k,
+        min_score=min_score,
+        pgvector_scores_by_id=pgvector_scores,
+    )
 
 
 def _split_api_keys(*env_names: str) -> List[str]:
@@ -1401,7 +2024,7 @@ class IMORTALPredictiveCascadeRouter:
         """
         scrub_report = scrub_pii_lgpd_strict(prompt or "", mask_financial_values=False)
         sanitized_prompt = sanitize_pii_text(scrub_report["cleaned_text"])
-        prefiltered = prefilter_pgvector_candidates(
+        prefiltered = await async_prefilter_pgvector_candidates(
             sanitized_prompt,
             context_items or [],
             top_k=5,
@@ -1535,6 +2158,12 @@ class IMORTALPredictiveCascadeRouter:
                         logger.warning(f"[IMORTAL-Cascade] {slot} falhou, rotacionando: {exc}")
                         self._mark_cooldown(slot, seconds=90.0 if "429" in str(exc) else 45.0)
         if not reply_text:
+            record_ai_fallback_telemetry(
+                engine_mode="LOCAL_DETERMINISTIC_IMORTAL",
+                component=f"imortal_cascade:{task_type}",
+                reason="simulate_offline" if simulate_offline else "all_providers_unavailable",
+                providers_attempted=providers_attempted,
+            )
             reply_text = fallback_text or (
                 "Análise sintetizada pelo Motor IMORTAL Local (modo Zero-Key resiliente)."
             )

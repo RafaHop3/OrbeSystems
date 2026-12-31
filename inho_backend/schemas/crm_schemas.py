@@ -355,7 +355,7 @@ class CRMContactBase(BaseModel):
             return v
         nums = re.sub(r'\D', '', v)
         
-        # 1. Se chegou limpo como DDD + Num (Ex: 51984743957 - 11 digitos) ou Fixo (10 digitos)
+        # 1. Se chegou limpo como DDD + Num (Ex: 11900000000 - 11 digitos) ou Fixo (10 digitos)
         if len(nums) in [10, 11] and not nums.startswith('55'):
             nums = '55' + nums
             

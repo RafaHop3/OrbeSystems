@@ -443,7 +443,11 @@ function LoginContent() {
             </a>
 
             <a
-              href="https://wa.me/5551981598760?text=Ol%C3%A1%21%20Gostaria%20de%20assinar%20e%20ativar%20o%20ORBE%20INHO%20para%20minha%20empresa."
+              href={
+                process.env.NEXT_PUBLIC_SUPPORT_WHATSAPP
+                  ? `https://wa.me/${process.env.NEXT_PUBLIC_SUPPORT_WHATSAPP.replace(/\D/g, '')}?text=Ol%C3%A1%21%20Gostaria%20de%20assinar%20e%20ativar%20o%20ORBE%20INHO%20para%20minha%20empresa.`
+                  : 'https://orbesystems.com.br/contato'
+              }
               target="_blank"
               rel="noopener noreferrer"
               className="w-full py-2 px-4 rounded-xl bg-[#F8FAFC] hover:bg-emerald-50/60 border border-slate-200 hover:border-emerald-300 text-xs font-bold text-slate-700 hover:text-emerald-700 transition-all flex items-center justify-center gap-2"

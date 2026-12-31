@@ -60,7 +60,110 @@ class OperatorAssistResponse(BaseModel):
     cross_sell_suggestions: List[CrossSellSuggestion] = []
     scale_data: Optional[Dict[str, Any]] = None
     tax_breakdown: Optional[Dict[str, Any]] = None
+    classifier_source: str = "DETERMINISTIC_SAFE_ENGINE"
     timestamp: str
+
+
+VALID_COPILOT_ACTIONS = frozenset({
+    "PRODUCT_LOOKUP",
+    "CROSS_SELL",
+    "TAX_CALCULATION",
+    "DUAL_CONTROL_ASSIST",
+    "PERISHABLE_ALERT",
+    "COOP_QUOTA_INFO",
+    "GENERAL_INFO",
+})
+
+
+async def classify_copilot_action_structured(
+    query: str,
+    vertical: str,
+) -> Dict[str, Any]:
+    """
+    Classifica a intenção do operador no Copilot em JSON estruturado via cascata LLM
+    (reduzindo dependência de gatilhos por keyword), com fallback determinístico e telemetria.
+    """
+    from services.ai_agent import (
+        _has_configured_llm_provider,
+        imortal_cascade_router,
+        parse_structured_intent_json,
+        record_ai_fallback_telemetry,
+    )
+
+    raw_query = (query or "").strip().lower()
+    norm_query = "".join(c for c in unicodedata.normalize("NFKD", raw_query) if not unicodedata.combining(c))
+    is_mercado = ("MERCADO" in vertical or "VAREJO" in vertical)
+
+    # Determinístico de referência
+    if is_mercado:
+        if any(w in raw_query for w in ["preco", "preço", "quanto", "codigo", "código", "plu", "balança", "balanca"]):
+            det_action = "PRODUCT_LOOKUP"
+        elif any(w in norm_query for w in ["sugest", "oferecer", "combo", "cross"]):
+            det_action = "CROSS_SELL"
+        elif any(w in raw_query for w in ["validade", "vencimento", "vencer", "lote", "perecivel", "perecível"]):
+            det_action = "PERISHABLE_ALERT"
+        else:
+            det_action = "GENERAL_INFO"
+    else:
+        if any(w in raw_query for w in ["imposto", "retencao", "retenção", "inss", "irrf", "fates"]):
+            det_action = "TAX_CALCULATION"
+        elif any(w in raw_query for w in ["alcada", "alçada", "dual", "5000", "5.000", "aprovacao", "aprovação"]):
+            det_action = "DUAL_CONTROL_ASSIST"
+        elif any(w in raw_query for w in ["cota", "cotas", "capital", "socio", "sócio", "matricula", "matrícula"]):
+            det_action = "COOP_QUOTA_INFO"
+        else:
+            det_action = "GENERAL_INFO"
+
+    fallback_reason = "no_llm_provider_configured"
+    if _has_configured_llm_provider():
+        allowed = (
+            "PRODUCT_LOOKUP, CROSS_SELL, PERISHABLE_ALERT, GENERAL_INFO"
+            if is_mercado
+            else "TAX_CALCULATION, DUAL_CONTROL_ASSIST, COOP_QUOTA_INFO, GENERAL_INFO"
+        )
+        sys_prompt = (
+            "Classifique o comando do operador no Copilot INHO estritamente em JSON.\n"
+            f"Vertical: {vertical}. Ações permitidas: {allowed}.\n"
+            'Retorne apenas JSON: {"intent":"<ACTION>","confidence":0.95,"sentiment":"NEUTRAL","reason":"curto"}'
+        )
+        try:
+            cascade_out = await imortal_cascade_router.generate(
+                task_type="copilot_action_json_classifier",
+                prompt=query,
+                system_prompt=sys_prompt,
+                context_items=[],
+                strict_privacy_mode=True,
+            )
+            provider = str(cascade_out.get("provider") or "LOCAL_DETERMINISTIC_IMORTAL")
+            if provider != "LOCAL_DETERMINISTIC_IMORTAL":
+                parsed = parse_structured_intent_json(
+                    str(cascade_out.get("reply") or ""),
+                    allowed_intents=VALID_COPILOT_ACTIONS,
+                )
+                if parsed and parsed["confidence"] >= 0.55:
+                    return {
+                        "action_type": parsed["intent"],
+                        "confidence": parsed["confidence"],
+                        "classifier_source": f"STRUCTURED_JSON:{provider}",
+                    }
+                fallback_reason = "invalid_or_low_confidence_json"
+            else:
+                fallback_reason = "llm_cascade_unavailable"
+        except Exception as exc:
+            fallback_reason = f"classifier_error:{type(exc).__name__}"
+
+    record_ai_fallback_telemetry(
+        engine_mode="DETERMINISTIC_SAFE_ENGINE",
+        component="copilot_operator_assist",
+        reason=fallback_reason,
+        intent=det_action,
+        classifier_source="DETERMINISTIC_SAFE_ENGINE",
+    )
+    return {
+        "action_type": det_action,
+        "confidence": 0.85,
+        "classifier_source": "DETERMINISTIC_SAFE_ENGINE",
+    }
 
 
 class DecodeScaleTagRequest(BaseModel):
@@ -138,12 +241,15 @@ async def operator_assist(
 ):
     """
     IA Copilot em tempo real para o Operador no PDV ou no balcão de atendimento.
-    Atende tanto a Mercados quanto a Cooperativas com comandos inteligentes.
+    Atende tanto a Mercados quanto a Cooperativas com classificação JSON estruturada + fallback auditado.
     """
     raw_query = payload.query.strip().lower()
-    norm_query = "".join(c for c in unicodedata.normalize("NFKD", raw_query) if not unicodedata.combining(c))
     vertical = payload.vertical.upper() if payload.vertical else "MERCADOS_E_AFINS"
     now_str = datetime.now(timezone.utc).isoformat()
+
+    cls = await classify_copilot_action_structured(payload.query, vertical)
+    classified_action = cls["action_type"]
+    classifier_source = cls["classifier_source"]
 
     cross_sells: List[CrossSellSuggestion] = []
     action_type = "GENERAL_INFO"
@@ -160,8 +266,7 @@ async def operator_assist(
                         if not any(cs.item_name == s["item"] for cs in cross_sells):
                             cross_sells.append(CrossSellSuggestion(item_name=s["item"], reason=s["reason"]))
 
-        # Consultas de Preço / Código de Balança
-        if any(w in raw_query for w in ["preco", "preço", "quanto", "codigo", "código", "plu", "balança", "balanca"]):
+        if classified_action == "PRODUCT_LOOKUP":
             action_type = "PRODUCT_LOOKUP"
             if "tomate" in raw_query:
                 reply = "🍅 **Tomate Italiano Selecionado** — Preço: **R$ 6,99/kg** (Código de balança: **1042**). Lote atual com 120kg em estoque."
@@ -176,26 +281,23 @@ async def operator_assist(
             else:
                 reply = f"🔍 Pesquisei '{payload.query}' na base de produtos do mercado. Sugiro consultar pelo leitor EAN ou digitar o código de balança de 4 dígitos."
 
-        # Sugestões de Venda Adicional / Combo
-        elif any(w in norm_query for w in ["sugest", "oferecer", "combo", "cross"]):
+        elif classified_action == "CROSS_SELL":
             action_type = "CROSS_SELL"
             if not cross_sells:
                 cross_sells.append(CrossSellSuggestion(item_name="Pão de Alho Tradicional", reason="Item de alta rentabilidade para compras de carne."))
                 cross_sells.append(CrossSellSuggestion(item_name="Refrigerante 2L", reason="Bebida refrescante ideal para compras de lanches e refeições."))
             reply = "💡 **Sugestões de Venda para o Caixa:** Ofereça os itens recomendados abaixo para aumentar o ticket médio da compra atual."
 
-        # Validade / Perecíveis
-        elif any(w in raw_query for w in ["validade", "vencimento", "vencer", "lote", "perecivel", "perecível"]):
+        elif classified_action == "PERISHABLE_ALERT":
             action_type = "GENERAL_INFO"
             reply = "⚠️ **Alerta de Validade Preventiva:** 3 lotes de iogurtes e 2 caixas de queijo muçarela fatiado vencem em menos de 48h. Priorize na gôndola frontal com etiqueta amarela de desconto."
 
         else:
-            reply = f"👋 **Copilot do Caixa ativo:** Estou pronto para te ajudar com busca de preços por peso, decodificação de balança, sugestão de itens e fechamento de caixa."
+            reply = "👋 **Copilot do Caixa ativo:** Estou pronto para te ajudar com busca de preços por peso, decodificação de balança, sugestão de itens e fechamento de caixa."
 
     # 2. Ramo: COOPERATIVAS
     else:
-        # Retenções Tributárias e Impostos
-        if any(w in raw_query for w in ["imposto", "retencao", "retenção", "inss", "irrf", "fates"]):
+        if classified_action == "TAX_CALCULATION":
             action_type = "TAX_CALCULATION"
             reply = (
                 "🏛️ **Retenção Tributária de Cooperativismo:**\n"
@@ -208,19 +310,18 @@ async def operator_assist(
                 vertical=vertical,
                 action_type=action_type,
                 tax_breakdown={"inss_percent": 2.1, "fates_percent": 5.0, "irrf_mode": "TABELA_PROGRESSIVA"},
+                classifier_source=classifier_source,
                 timestamp=now_str
             )
 
-        # Alçada Dual-Control
-        elif any(w in raw_query for w in ["alcada", "alçada", "dual", "5000", "5.000", "aprovacao", "aprovação"]):
+        elif classified_action == "DUAL_CONTROL_ASSIST":
             action_type = "DUAL_CONTROL_ASSIST"
             reply = (
                 "🔐 **Diretriz de Dual-Control (Governança OCB / BACEN):**\n"
                 "Todas as transações e pagamentos com valor **superior a R$ 5.000,00** exigem aprovação dual com chave digital de dois operadores/diretores autorizados antes da liquidação."
             )
 
-        # Ficha do Cooperado / Cotas-Partes
-        elif any(w in raw_query for w in ["cota", "cotas", "capital", "socio", "sócio", "matricula", "matrícula"]):
+        elif classified_action == "COOP_QUOTA_INFO":
             action_type = "GENERAL_INFO"
             reply = "🌾 **Ficha de Cooperado:** Cada novo cooperado subscreve sua cota-parte inicial no ato da filiação. O saldo de capital é corrigido anualmente na Assembleia Geral Ordinária (AGO)."
 
@@ -232,6 +333,7 @@ async def operator_assist(
         vertical=vertical,
         action_type=action_type,
         cross_sell_suggestions=cross_sells,
+        classifier_source=classifier_source,
         timestamp=now_str
     )
 
@@ -511,7 +613,7 @@ async def orbe_assistant_root_assist(
             "### ⚡ [PODER ROOT ATIVO] 💳 Guia de Maquininhas Stripe Terminal\n\n"
             "O ecossistema INHO opera com maquininhas físicas **Smart POS (BBPOS WisePOS E e Stripe Reader S700)** integradas diretamente à API oficial Stripe Terminal:\n\n"
             "1. **Pareamento em 1 Minuto:**\n"
-            "   * Conecte a maquininha ao Wi-Fi da loja e gere o código de 3 palavras (ex: `sim-whistle-tree`).\n"
+            "   * Conecte a maquininha ao Wi-Fi da loja e gere o código de 3 palavras exibido no visor físico (ex: `apple-river-cloud`).\n"
             "   * Acesse **/dashboard/settings** na aba **Maquininha (Stripe Terminal)** e registre o leitor.\n"
             "2. **Disparo no PDV:** Ao escolher Cartão no checkout do caixa (`/dashboard/pdv`), o valor aparece instantaneamente no visor físico.\n"
             "3. **Cancelamento Imediato (F9):** Pressione **F9** ou clique em 'Cancelar Leitura' para liberar o leitor."
@@ -638,7 +740,7 @@ async def orbe_assistant_root_assist(
 
     # 11. Resposta Inteligente Sensível à Tela + Cascata IMORTAL / Orbe IA
     else:
-        from services.ai_agent import imortal_cascade_router
+        from services.ai_agent import imortal_cascade_router, record_ai_fallback_telemetry
 
         sys_prompt = (
             "Você é o Orbe Assistant AI com Poder ROOT do sistema INHO ERP (Orbe Systems). "
@@ -658,6 +760,14 @@ async def orbe_assistant_root_assist(
         if cascade_res.get("provider") != "LOCAL_DETERMINISTIC_IMORTAL" and cascade_res.get("reply"):
             reply = f"### ⚡ [ORBE ASSISTANT AI — PODER ROOT ATIVO]\n\n{cascade_res['reply']}"
         else:
+            record_ai_fallback_telemetry(
+                engine_mode="DETERMINISTIC_SAFE_ENGINE",
+                component="copilot_root_assist",
+                reason="cascade_local_fallback",
+                intent=f"screen:{screen}",
+                classifier_source="DETERMINISTIC_SAFE_ENGINE",
+                providers_attempted=cascade_res.get("providers_attempted"),
+            )
             reply = (
                 f"### ⚡ [ORBE ASSISTANT AI — PODER ROOT ATIVO]\n\n"
                 f"Analisei sua solicitação na tela **`{screen.upper()}`**: *\"{raw_query}\"*\n\n"
@@ -685,7 +795,7 @@ async def orbe_assistant_root_assist(
         import json as _json
         from sqlalchemy import func as _func
         from models.models import AIKnowledgeChunk, TenantAIPolicy, AccountPayable, PayableStatus
-        from services.ai_agent import rank_tenant_rag_hybrid_rrf, sanitize_pii_text
+        from services.ai_agent import async_rank_tenant_rag_hybrid_rrf, sanitize_pii_text
         from core.security import decode_token
         from routers.crm import get_uuid
         from routers.billing import _get_user_business
@@ -735,7 +845,7 @@ async def orbe_assistant_root_assist(
                     "dual_control_threshold_brl": 5000.0,
                 }
 
-            # 3. RAG Híbrido (Vetorial + Lexical RRF Top-3) compartilhado com o OrBrick
+            # 3. RAG Híbrido (Cloudflare Workers AI + pgvector RRF Top-3) compartilhado com o OrBrick
             chunks_rows = (
                 await db.execute(
                     select(AIKnowledgeChunk).where(
@@ -755,7 +865,7 @@ async def orbe_assistant_root_assist(
                     }
                     for c in chunks_rows
                 ]
-                ranked = rank_tenant_rag_hybrid_rrf(sanitize_pii_text(raw_query), raw_dicts, top_k=3)
+                ranked = await async_rank_tenant_rag_hybrid_rrf(sanitize_pii_text(raw_query), raw_dicts, top_k=3)
                 rag_matches_out = [
                     {
                         "title": r["title"],

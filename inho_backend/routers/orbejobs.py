@@ -34,8 +34,8 @@ from models.models import (
 )
 from routers.billing import _get_user_business
 from services.ai_agent import (
-    compute_text_embedding,
-    prefilter_pgvector_candidates,
+    async_compute_text_embedding,
+    async_prefilter_pgvector_candidates,
 )
 from services.orbejobs_mailer import (
     MAX_DAILY_SEND_HARD_CAP,
@@ -527,7 +527,7 @@ async def trigger_orbejobs_scrape(
     for item in scraped:
         j_hash = item["job_url_hash"]
         desc_full = f"{item['title']} {item.get('description_text', '')}"
-        j_vec = compute_text_embedding(desc_full)
+        j_vec = await async_compute_text_embedding(desc_full)
 
         listing_id: Optional[str] = None
         if j_hash not in existing_hashes:
@@ -619,7 +619,15 @@ async def list_orbejobs_listings(
         }
         for r in rows
     ]
-    ranked = prefilter_pgvector_candidates(cv_query, raw_items, top_k=limit, min_score=0.0)
+    ranked = await async_prefilter_pgvector_candidates(
+        cv_query,
+        raw_items,
+        top_k=limit,
+        min_score=0.0,
+        db=db,
+        business_id=b_id,
+        table_name="inho.orbejobs_listings",
+    )
     for item in ranked:
         item.pop("embedding_json", None)
     return ranked
