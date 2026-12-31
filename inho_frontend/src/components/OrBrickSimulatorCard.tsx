@@ -40,7 +40,7 @@ function sanitizePhone(raw: string): string {
 
 export default function OrBrickSimulatorCard({
   className = '',
-  defaultPhone = '5551995008347',
+  defaultPhone = '',
 }: OrBrickSimulatorCardProps) {
   const [phone, setPhone] = useState(defaultPhone);
   const [incomingMessage, setIncomingMessage] = useState(DEFAULT_ATTACK_PAYLOAD);
@@ -59,7 +59,7 @@ export default function OrBrickSimulatorCard({
     setError(null);
     try {
       const res = await crmApi.triggerWhatsappAiReply({
-        phone: sanitizePhone(phone.trim() || defaultPhone),
+        phone: sanitizePhone(phone.trim() || defaultPhone || '5511900000000'),
         incoming_message: msgToSend,
         simulate_ai_offline: simulateOffline,
       });
@@ -151,7 +151,7 @@ export default function OrBrickSimulatorCard({
             type="text"
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
-            placeholder="Ex: 5551995008347"
+            placeholder="Ex: 5511900000000"
             className="w-full p-2.5 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-xs font-mono text-[#0F172A] outline-none focus:border-red-500"
           />
           <span className="text-[10px] text-[#64748B] mt-1 block">

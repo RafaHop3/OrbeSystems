@@ -15,7 +15,7 @@ export default function ProposalsDashboardPage() {
             id: "PROP-0104",
             title: "Implantação ERP - Rede Alfa",
             client: "João da Silva",
-            phone: "51 98474-3957",
+            phone: "11 90000-0001",
             value: "R$ 12.500,00",
             condition: "3x de R$ 4.166,66 (Boleto)",
             status: "VISUALIZADA", // RASCUNHO, ENVIADA, VISUALIZADA, APROVADA, RECUSADA

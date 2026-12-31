@@ -31,9 +31,9 @@ const STAGES = [
 
 // Mock data initially
 const initialDeals: Deal[] = [
-    { id: "1", title: "Implantação ERP - Rede Alfa", value: 12500, stage: DealStage.PROSPECTING, phone: "5511999999999" },
-    { id: "2", title: "Consultoria Premium - BetaCorp", value: 45000, stage: DealStage.PRESENTATION, phone: "5511888888888" },
-    { id: "3", title: "Licença Anual - Gama S/A", value: 8900, stage: DealStage.NEGOTIATION, phone: "5511777777777" },
+    { id: "1", title: "Implantação ERP - Rede Alfa", value: 12500, stage: DealStage.PROSPECTING, phone: "5511900000001" },
+    { id: "2", title: "Consultoria Premium - BetaCorp", value: 45000, stage: DealStage.PRESENTATION, phone: "5511900000002" },
+    { id: "3", title: "Licença Anual - Gama S/A", value: 8900, stage: DealStage.NEGOTIATION, phone: "5511900000003" },
 ];
 
 export default function FunilKanban() {

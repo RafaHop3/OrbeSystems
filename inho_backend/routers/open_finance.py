@@ -114,6 +114,48 @@ class OpenFinancePixPayoutPayload(BaseModel):
 
 # ── Helpers ──────────────────────────────────────────────────────────
 
+_HOMOLOG_OPEN_FINANCE_TOKENS = frozenset({
+    "sicoob_fapi_token_homolog_01",
+    "sicredi_fapi_token_homolog_02",
+})
+
+
+def _is_production_env() -> bool:
+    """Retorna True quando ENV=production (ou APP_ENV=production se ENV não estiver definido)."""
+    from core.config import settings as _cfg
+
+    raw_env = os.environ.get("ENV")
+    if raw_env is not None and raw_env.strip():
+        return raw_env.strip().lower() == "production"
+    raw_app_env = os.environ.get("APP_ENV") or getattr(_cfg, "APP_ENV", "") or ""
+    return str(raw_app_env).strip().lower() == "production"
+
+
+def _is_homolog_open_finance_token(token: str) -> bool:
+    """Identifica tokens de homologação/sandbox Open Finance (*_homolog_*)."""
+    norm = (token or "").strip().lower()
+    if not norm:
+        return False
+    return (
+        norm in _HOMOLOG_OPEN_FINANCE_TOKENS
+        or "_homolog_" in norm
+        or norm.endswith("_homolog")
+        or norm.startswith("homolog_")
+    )
+
+
+def validate_open_finance_token_for_env(token: str) -> None:
+    """Bloqueia uso de tokens *_homolog_* (ex.: sicoob_fapi_token_homolog_01 / sicredi_fapi_token_homolog_02) em produção."""
+    if _is_production_env() and _is_homolog_open_finance_token(token):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                "Tokens Open Finance de homologação (*_homolog_*) são estritamente "
+                "proibidos quando ENV=production."
+            ),
+        )
+
+
 def _resolve_bank_meta(bank_code_or_name: str) -> dict:
     clean = (bank_code_or_name or "").strip().upper()
     for b in _CURATED_OPEN_FINANCE_BANKS:
@@ -234,6 +276,8 @@ async def create_open_finance_consent(
     role_val = (current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role or "")).strip().lower()
     if role_val not in ("admin", "super_admin", "superadmin", "operator", "premium", "user"):
         raise HTTPException(status_code=403, detail="Sem permissão para configurar Open Finance.")
+
+    validate_open_finance_token_for_env(payload.client_secret_or_token)
 
     business = await _get_user_business(db, current_user)
     b_id = get_uuid(business.id)
@@ -443,6 +487,28 @@ async def sync_open_finance_statement(
 ):
     business = await _get_user_business(db, current_user)
     b_id = get_uuid(business.id)
+
+    if _is_production_env():
+        from core.security import decrypt_secret
+
+        integ_stmt = select(BankIntegration).where(
+            BankIntegration.business_id == b_id,
+            BankIntegration.is_active.is_(True),
+        )
+        if payload.bank_integration_id:
+            integ_stmt = integ_stmt.where(BankIntegration.id == get_uuid(payload.bank_integration_id))
+        active_integs = (await db.execute(integ_stmt)).scalars().all()
+        for integ in active_integs:
+            if not integ.api_key_encrypted:
+                continue
+            try:
+                raw_secret = decrypt_secret(integ.api_key_encrypted)
+                parsed = json.loads(raw_secret)
+                stored_token = str(parsed.get("token") or "") if isinstance(parsed, dict) else str(raw_secret)
+            except Exception:
+                stored_token = ""
+            validate_open_finance_token_for_env(stored_token)
+
     is_sqlite = os.environ.get("DATABASE_URL", "").startswith("sqlite")
 
     if not is_sqlite:

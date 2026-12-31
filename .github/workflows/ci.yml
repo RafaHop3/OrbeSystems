@@ -93,7 +93,7 @@ jobs:
       - name: TypeScript Type Checking
         run: |
           cd inho_frontend
-          npx tsc --noEmit || true
+          npx tsc --noEmit
 
       - name: Next.js ESLint Linting
         run: |
@@ -103,6 +103,6 @@ jobs:
       - name: Test Production Build
         run: |
           cd inho_frontend
-          npm run build || true
+          npm run build
         env:
           NEXT_PUBLIC_API_URL: https://api.orbesystems.com.br
