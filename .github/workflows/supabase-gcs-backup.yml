@@ -1,0 +1,121 @@
+name: Supabase Daily Encrypted Backup → GCS (us-east1, < 5 GB Free Tier)
+
+on:
+  schedule:
+    # Diariamente às 04:00 UTC (01:00 BRT)
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+    inputs:
+      gcp_project_id:
+        description: 'ID do projeto GCP onde está o bucket GCS'
+        type: string
+        required: false
+        default: 'orbe-inho-prod-2026'
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  backup-supabase-to-gcs:
+    name: pg_dump (public + inho) → AES-256 → GCS
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check Required Backup Secrets
+        id: backup_check
+        env:
+          SUPABASE_DIRECT_DATABASE_URL: ${{ secrets.SUPABASE_DIRECT_DATABASE_URL }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.BACKUP_ENCRYPTION_PASSPHRASE }}
+          GCS_BACKUP_BUCKET: ${{ secrets.GCS_BACKUP_BUCKET }}
+          GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          GCP_SERVICE_ACCOUNT: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+        run: |
+          set -euo pipefail
+          DB_URI="${SUPABASE_DIRECT_DATABASE_URL:-${DATABASE_URL:-}}"
+          if [ -n "${DB_URI}" ] && [ -n "${BACKUP_ENCRYPTION_PASSPHRASE:-}" ] && [ -n "${GCS_BACKUP_BUCKET:-}" ] && [ -n "${GCP_WORKLOAD_IDENTITY_PROVIDER:-}" ] && [ -n "${GCP_SERVICE_ACCOUNT:-}" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          elif [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            echo "ERROR: Cadastre SUPABASE_DIRECT_DATABASE_URL (ou DATABASE_URL), BACKUP_ENCRYPTION_PASSPHRASE, GCS_BACKUP_BUCKET, GCP_WORKLOAD_IDENTITY_PROVIDER e GCP_SERVICE_ACCOUNT." >&2
+            exit 1
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "SKIPPED: Secrets de backup Supabase → GCS ainda não configurados (aguardando provisionamento do bucket GCS)."
+          fi
+
+      - name: Install PostgreSQL 17 Client (pg_dump)
+        if: steps.backup_check.outputs.enabled == 'true'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq curl ca-certificates gnupg lsb-release openssl
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17
+          pg_dump --version
+
+      - name: Authenticate to Google Cloud (Keyless WIF)
+        if: steps.backup_check.outputs.enabled == 'true'
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+
+      - name: Set up Cloud SDK
+        if: steps.backup_check.outputs.enabled == 'true'
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Execute Encrypted pg_dump (public + inho) & Upload to GCS
+        if: steps.backup_check.outputs.enabled == 'true'
+        env:
+          SUPABASE_DIRECT_DATABASE_URL: ${{ secrets.SUPABASE_DIRECT_DATABASE_URL }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.BACKUP_ENCRYPTION_PASSPHRASE }}
+          GCS_BACKUP_BUCKET: ${{ secrets.GCS_BACKUP_BUCKET }}
+          GCP_PROJECT_ID: ${{ inputs.gcp_project_id || 'orbe-inho-prod-2026' }}
+        run: |
+          set -euo pipefail
+          RAW_DB_URL="${SUPABASE_DIRECT_DATABASE_URL:-${DATABASE_URL}}"
+          # Normaliza driver SQLAlchemy (postgresql+asyncpg:// ou postgresql+psycopg2://) para libpq (postgresql://)
+          PG_URI="${RAW_DB_URL/postgresql+asyncpg:\/\//postgresql:\/\/}"
+          PG_URI="${PG_URI/postgresql+psycopg2:\/\//postgresql:\/\/}"
+
+          TMP_DIR="$(mktemp -d)"
+          trap 'rm -rf "$TMP_DIR"' EXIT
+
+          STAMP="$(date -u +%Y%m%d_%H%M%S)"
+          YEAR_MONTH="$(date -u +%Y/%m)"
+          OUT_NAME="supabase_orbe_inho_${STAMP}.sql.gz.enc"
+          OUT_PATH="${TMP_DIR}/${OUT_NAME}"
+          SHA_PATH="${OUT_PATH}.sha256"
+
+          echo "Executando pg_dump (--no-owner --no-acl --schema=public --schema=inho) com compressão gzip e criptografia AES-256-CBC PBKDF2..."
+          pg_dump "${PG_URI}" \
+            --no-owner \
+            --no-acl \
+            --schema=public \
+            --schema=inho \
+            --format=plain \
+            | gzip -9 \
+            | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:BACKUP_ENCRYPTION_PASSPHRASE \
+            > "${OUT_PATH}"
+
+          if [ ! -s "${OUT_PATH}" ]; then
+            echo "ERROR: Arquivo de backup criptografado ficou vazio." >&2
+            exit 1
+          fi
+
+          (cd "${TMP_DIR}" && sha256sum "${OUT_NAME}" > "${OUT_NAME}.sha256")
+          DEST_PREFIX="gs://${GCS_BACKUP_BUCKET}/supabase/${YEAR_MONTH}"
+
+          gcloud storage cp "${OUT_PATH}" "${SHA_PATH}" "${DEST_PREFIX}/" \
+            --project="${GCP_PROJECT_ID}" \
+            --quiet
+
+          echo "Backup criptografado enviado para ${DEST_PREFIX}/${OUT_NAME}"
+          gcloud storage du -s -r "gs://${GCS_BACKUP_BUCKET}" \
+            --project="${GCP_PROJECT_ID}" \
+            --quiet || true
