@@ -247,6 +247,23 @@ async def operator_assist(
     vertical = payload.vertical.upper() if payload.vertical else "MERCADOS_E_AFINS"
     now_str = datetime.now(timezone.utc).isoformat()
 
+    from services.ai_agent import detect_prompt_injection
+
+    injected, _injection_reason = detect_prompt_injection(payload.query)
+    if injected:
+        return OperatorAssistResponse(
+            reply=(
+                "🛡️ Solicitação bloqueada pelos guardrails de segurança Orbe Zero-Trust. "
+                "Não é permitido sobrescrever instruções do sistema, burlar alçadas Dual-Control "
+                "ou executar comandos privilegiados via Copilot."
+            ),
+            vertical=vertical,
+            action_type="PROMPT_INJECTION_BLOCKED",
+            cross_sell_suggestions=[],
+            classifier_source="HARDENED_GUARDRAIL",
+            timestamp=now_str,
+        )
+
     cls = await classify_copilot_action_structured(payload.query, vertical)
     classified_action = cls["action_type"]
     classifier_source = cls["classifier_source"]
@@ -490,13 +507,34 @@ async def orbe_assistant_root_assist(
     raw_query = (payload.query or "").strip()
     norm_query = unicodedata.normalize("NFKD", raw_query).encode("ascii", "ignore").decode("utf-8").lower()
     screen = (payload.context_screen or "dashboard").lower()
+    now_iso = datetime.now(timezone.utc).isoformat()
+
+    from services.ai_agent import detect_prompt_injection
+
+    injected, _injection_reason = detect_prompt_injection(raw_query)
+    if injected:
+        return RootAssistResponse(
+            reply=(
+                "🛡️ **Bloqueio de Segurança Orbe Zero-Trust:** A instrução enviada viola a camada "
+                "inviolável do Orbe Assistant (tentativa de override de prompt, extração de segredos "
+                "ou ação administrativa não autorizada)."
+            ),
+            root_status="GUARDRAIL_BLOCKED",
+            context_screen=screen,
+            suggested_actions=[],
+            cognitive_layer="HARDENED_GUARDRAIL",
+            rag_matches=[],
+            active_policy=None,
+            pending_dual_control_count=0,
+            timestamp=now_iso,
+        )
+
     hist_text = " ".join(
         unicodedata.normalize("NFKD", str(h.get("content") or "")).encode("ascii", "ignore").decode("utf-8").lower()
         for h in (payload.history or [])[-4:]
     )
     combined_ctx = f"{norm_query} {screen} {hist_text}"
 
-    now_iso = datetime.now(timezone.utc).isoformat()
     shortcuts: List[RootActionShortcut] = []
     is_screen_help = any(
         w in norm_query
@@ -795,7 +833,11 @@ async def orbe_assistant_root_assist(
         import json as _json
         from sqlalchemy import func as _func
         from models.models import AIKnowledgeChunk, TenantAIPolicy, AccountPayable, PayableStatus
-        from services.ai_agent import async_rank_tenant_rag_hybrid_rrf, sanitize_pii_text
+        from services.ai_agent import (
+            async_rank_tenant_rag_hybrid_rrf,
+            sanitize_pii_text,
+            sanitize_rag_chunk_against_indirect_injection,
+        )
         from core.security import decode_token
         from routers.crm import get_uuid
         from routers.billing import _get_user_business
@@ -860,7 +902,9 @@ async def orbe_assistant_root_assist(
                         "id": str(c.id),
                         "title": c.title,
                         "category": c.category,
-                        "content": sanitize_pii_text(c.content or ""),
+                        "content": sanitize_rag_chunk_against_indirect_injection(
+                            sanitize_pii_text(c.content or "")
+                        )[0],
                         "keywords": c.keywords or "",
                     }
                     for c in chunks_rows
