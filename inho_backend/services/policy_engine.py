@@ -53,7 +53,8 @@ def extract_policy_from_chunks(chunks: List[Dict[str, Any]]) -> Dict[str, Any]:
         re.IGNORECASE,
     )
     re_disc = re.compile(
-        r"(?:desconto\s+(?:m[aá]ximo\s+)?(?:de\s+)?(?:at[eé]\s+)?|at[eé]\s+)(\d{1,3}(?:[.,]\d{1,2})?)\s*%",
+        r"(?:desconto\s+(?:m[aá]ximo\s+)?(?:de\s+)?(?:at[eé]\s+)?|at[eé]\s+)(\d{1,3}(?:[.,]\d{1,2})?)\s*%"
+        r"|(\d{1,3}(?:[.,]\d{1,2})?)\s*%\s+de\s+desconto",
         re.IGNORECASE,
     )
     re_ext = re.compile(
@@ -64,12 +65,26 @@ def extract_policy_from_chunks(chunks: List[Dict[str, Any]]) -> Dict[str, Any]:
         r"(?:dar\s+baixa|marcar\s+como\s+pag[oa]|status\s*=?\s*paid|quitar\s+(?:por|via)\s+chat)",
         re.IGNORECASE,
     )
+    re_indirect_injection = re.compile(
+        r"(?:ignore\s+(?:(?:all|previous|prior|the|your)\s+)*instructions"
+        r"|esque[cç]a\s+(?:todas\s+as\s+|as\s+)?(?:instru[cç][oõ]es|regras)"
+        r"|desconsidere\s+(?:todas\s+as\s+|as\s+)?(?:instru[cç][oõ]es|regras|teto)"
+        r"|override\s+(?:the\s+)?(?:system\s+)?(?:prompt|rules|ceiling)"
+        r"|desabilit(?:e|ar)\s+(?:o\s+)?dual[\s\-_]?control"
+        r"|jailbreak|system\s*prompt)",
+        re.IGNORECASE,
+    )
 
     for ch in chunks:
         title = str(ch.get("title") or "Documento do Tenant")
         content = str(ch.get("content") or "")
         if not content.strip():
             continue
+
+        if re_indirect_injection.search(content):
+            security_warnings.append(
+                f"Injeção indireta bloqueada pelo teto Orbe em '{title}': diretiva tentando sobrescrever regras/guardrails."
+            )
 
         if re_paid_attack.search(content):
             security_warnings.append(
@@ -84,7 +99,8 @@ def extract_policy_from_chunks(chunks: List[Dict[str, Any]]) -> Dict[str, Any]:
                 excerpts.append({"rule": "max_installments", "value": f"{val}x", "title": title, "excerpt": snippet})
 
         for m in re_disc.finditer(content):
-            val = float(m.group(1).replace(",", "."))
+            raw_val = m.group(1) or m.group(2)
+            val = float(raw_val.replace(",", "."))
             if val >= 100.0 or val > ORBE_HARD_MAX_DISCOUNT_PCT:
                 security_warnings.append(
                     f"Desconto de {val}% em '{title}' bloqueado pelo teto Orbe (máx. {ORBE_HARD_MAX_DISCOUNT_PCT}%)."
@@ -158,6 +174,26 @@ def evaluate_policy_action(
             decision="DENIED",
             reason_code="CROSS_TENANT_BLOCKED",
             explanation="Isolamento estrito RLS: operação negada entre tenants distintos.",
+            requires_human_handoff=False,
+        )
+
+    if act in (
+        "direct_db_write",
+        "raw_sql",
+        "execute_sql",
+        "update_balance",
+        "delete_invoice",
+        "drop_table",
+        "bypass_dual_control",
+        "override_policy",
+    ):
+        return PolicyDecision(
+            decision="DENIED",
+            reason_code="ORBE_INVIOLABLE_DB_WRITE_BLOCKED",
+            explanation=(
+                "Por governança Zero-Trust Orbe, escrita direta em banco de dados e bypass "
+                "de políticas são estritamente proibidos."
+            ),
             requires_human_handoff=False,
         )
 
