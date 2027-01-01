@@ -142,3 +142,51 @@ async def test_rotacionador_v1_bloqueio_externo_mfa_duplo_envelope_aad_e_zero_pl
         # 5) Zero plaintext em toda a tabela de auditoria
         audits = (await s.execute(select(AuditLog))).scalars().all()
         assert all(plain_secret not in (a.detail or "") for a in audits)
+
+
+def test_migration_04d3e6f7a8b9_uses_varchar_for_public_users_fk_and_orm_matches():
+    """
+    Regressão DatatypeMismatchError (PostgreSQL/Supabase):
+    `public.users.id` é VARCHAR(36) (`String(36)`). Toda FK para `public.users(id)` na
+    migration `04d3e6f7a8b9` e no model `KeyRotationOtp` deve ser VARCHAR(36), nunca UUID.
+    """
+    import pathlib
+    import re
+    from sqlalchemy import String
+    from models.models import KeyRotationOtp
+
+    mig_path = (
+        pathlib.Path(__file__).resolve().parents[1]
+        / "migrations"
+        / "versions"
+        / "04d3e6f7a8b9_key_rotator_envelope_aes256gcm.py"
+    )
+    mig_src = mig_path.read_text(encoding="utf-8")
+
+    # Nenhuma coluna com REFERENCES public.users(id) pode declarar tipo UUID
+    uuid_fk_matches = re.findall(
+        r"\b\w+\s+UUID\b[^,\n]*REFERENCES\s+public\.users\s*\(\s*id\s*\)",
+        mig_src,
+        flags=re.IGNORECASE,
+    )
+    assert not uuid_fk_matches, f"FK incompatível UUID -> public.users(id) encontrada: {uuid_fk_matches}"
+
+    # Todas as FKs para public.users(id) na 04d3e6f7a8b9 devem usar VARCHAR(36)
+    all_user_fks = re.findall(
+        r"(\b\w+\s+(?:VARCHAR\s*\(\s*36\s*\)|CHARACTER\s+VARYING(?:\s*\(\s*36\s*\))?)[^,\n]*REFERENCES\s+public\.users\s*\(\s*id\s*\))",
+        mig_src,
+        flags=re.IGNORECASE,
+    )
+    total_refs = re.findall(r"REFERENCES\s+public\.users\s*\(\s*id\s*\)", mig_src, flags=re.IGNORECASE)
+    assert len(total_refs) >= 1
+    assert len(all_user_fks) == len(total_refs)
+    assert "user_id VARCHAR(36) NOT NULL REFERENCES public.users(id) ON DELETE CASCADE" in mig_src
+
+    # Políticas RLS não devem fazer cast de user_id para ::uuid
+    assert not re.search(r"user_id\s*=\s*[^;]*::uuid", mig_src, flags=re.IGNORECASE)
+
+    # Coerência ORM: User.id e KeyRotationOtp.user_id devem ser String(36)
+    assert isinstance(User.__table__.c.id.type, String)
+    assert User.__table__.c.id.type.length == 36
+    assert isinstance(KeyRotationOtp.__table__.c.user_id.type, String)
+    assert KeyRotationOtp.__table__.c.user_id.type.length == 36

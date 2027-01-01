@@ -2067,7 +2067,7 @@ class KeyRotationOtp(Base):
 
     id          = Column(DB_UUID, primary_key=True, default=lambda: str(uuid.uuid4()))
     business_id = Column(DB_UUID, ForeignKey("businesses.id", ondelete="CASCADE"), nullable=False)
-    user_id     = Column(DB_UUID, ForeignKey(_PUBLIC_USERS_FK, ondelete="CASCADE"), nullable=False)
+    user_id     = Column(String(36), ForeignKey(_PUBLIC_USERS_FK, ondelete="CASCADE"), nullable=False)
     otp_hash    = Column(String(64), nullable=False)
     expires_at  = Column(DateTime(timezone=True), nullable=False)
     consumed_at = Column(DateTime(timezone=True), nullable=True)

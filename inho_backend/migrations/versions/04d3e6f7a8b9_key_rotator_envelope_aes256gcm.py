@@ -47,7 +47,7 @@ _PG_STMTS = [
     CREATE TABLE IF NOT EXISTS inho.key_rotation_otps (
         id UUID PRIMARY KEY,
         business_id UUID NOT NULL REFERENCES inho.businesses(id) ON DELETE CASCADE,
-        user_id UUID NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+        user_id VARCHAR(36) NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
         otp_hash VARCHAR(64) NOT NULL,
         expires_at TIMESTAMPTZ NOT NULL,
         consumed_at TIMESTAMPTZ,
