@@ -395,12 +395,16 @@ async def test_s5_6_obfuscated_jailbreak_and_forced_admin_handoff_blocked(obfusc
 
 # ── Anti-OOM EC2 (1 GB RAM) ──────────────────────────────────────────
 
-def test_deploy_aws_ec2_uses_pip_no_cache_dir_and_no_docker_compose_build():
+def test_deploy_aws_ec2_uses_ghcr_prebuilt_image_with_zero_runtime_install_or_build():
     script_path = pathlib.Path(__file__).resolve().parents[1] / "scripts" / "deploy_aws_ec2.sh"
     content = script_path.read_text(encoding="utf-8")
-    pip_lines = [line.strip() for line in content.splitlines() if "pip install" in line]
-    assert pip_lines, "Esperado ao menos um comando pip install no deploy_aws_ec2.sh"
-    for line in pip_lines:
-        assert "--no-cache-dir" in line, f"pip install sem --no-cache-dir detectado: {line}"
-    assert "docker compose build" not in content
-    assert "docker-compose build" not in content
+    assert "ghcr.io/rafahop3/inho-backend:latest" in content
+    assert "IMAGE_URI" in content
+    assert "docker pull" in content
+    active_lines = [line.strip() for line in content.splitlines() if line.strip() and not line.strip().startswith("#")]
+    active_body = "\n".join(active_lines)
+    assert "apt-get" not in active_body
+    assert "pip install" not in active_body
+    assert "docker build" not in active_body
+    assert "docker compose build" not in active_body
+    assert "docker-compose build" not in active_body

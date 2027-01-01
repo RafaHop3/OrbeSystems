@@ -1,0 +1,50 @@
+# ==============================================================================
+# Orbe Systems / INHO — Cloudflare Worker DNS Health Check & Failover (Free Tier)
+# ==============================================================================
+# Cron Trigger a cada 2 minutos monitorando https://inho-api.orbesystems.com.br/health.
+# Aciona failover DNS para o Cloud Run standby após 3 falhas consecutivas (TTL 60s, Proxied).
+# Modo DRY_RUN="true" por padrão para validação segura antes de apontar DNS real.
+#
+# Segredos obrigatórios (cadastrar via `wrangler secret put`, NUNCA commitar aqui):
+#   - CF_API_TOKEN             (Cloudflare API Token com permissão Zone:DNS:Edit)
+#   - CF_ZONE_ID               (Zone ID de orbesystems.com.br)
+#   - CF_RECORD_ID             (DNS Record ID de inho-api.orbesystems.com.br)
+#   - CLOUDRUN_CNAME           (Hostname standby no Cloud Run, ex: inho-backend-standby-xxx.a.run.app)
+#
+# Segredos opcionais (alertas via Telegram):
+#   - TELEGRAM_BOT_TOKEN
+#   - TELEGRAM_ADMIN_CHAT_ID
+# ==============================================================================
+
+name = "orbe-inho-dns-failover"
+main = "cloudflare_failover_worker.js"
+compatibility_date = "2027-01-01"
+compatibility_flags = ["nodejs_compat"]
+
+[triggers]
+crons = ["*/2 * * * *"]
+
+[observability]
+enabled = true
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+
+[observability.traces]
+enabled = true
+head_sampling_rate = 0.1
+
+[[kv_namespaces]]
+binding = "FAILOVER_KV"
+# Substitua pelo ID retornado em: wrangler kv namespace create FAILOVER_KV
+id = "REPLACE_WITH_FAILOVER_KV_NAMESPACE_ID"
+
+[vars]
+PRIMARY_HEALTH_URL = "https://inho-api.orbesystems.com.br/health"
+DNS_RECORD_NAME = "inho-api.orbesystems.com.br"
+FAILOVER_THRESHOLD = "3"
+HEALTH_TIMEOUT_MS = "5000"
+DNS_TTL = "60"
+DNS_PROXIED = "true"
+DRY_RUN = "true"
