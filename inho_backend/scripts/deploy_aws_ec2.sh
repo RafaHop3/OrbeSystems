@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
 # ====================================================================
-# INHO Platform — AWS EC2 Production Zero-Downtime Deploy & Rollback Script
+# INHO Platform — AWS EC2 Production Zero-Downtime & Zero-OOM Deploy
+# ====================================================================
+# Usa imagem pré-buildada do GitHub Container Registry (ghcr.io) por padrão:
+#   - ZERO `docker build` / `docker compose build` na EC2 (1 GB RAM)
+#   - ZERO `apt-get install` ou `pip install` no boot do container
+#   - Configurável via variável de ambiente `IMAGE_URI`
 # ====================================================================
 
-set -e
+set -euo pipefail
 
-APP_DIR="/home/ubuntu/orbe-systems/inho_backend"
+APP_DIR="${APP_DIR:-/home/ubuntu/orbe-systems/inho_backend}"
 HEALTH_CHECK_URI="/health"
-IMAGE_TAG="inho-backend:latest"
+IMAGE_URI="${IMAGE_URI:-ghcr.io/rafahop3/inho-backend:latest}"
 PREVIOUS_TAG="inho-backend:previous"
 NGINX_CONTAINER="inho-nginx"
 
@@ -32,23 +37,24 @@ fi
 NEW_CONTAINER="inho-backend-$NEW_COLOR"
 OLD_CONTAINER="inho-backend-$OLD_COLOR"
 
-echo "🔄 Deploying $NEW_COLOR environment (Port: $NEW_PORT)..."
+echo "🔄 Deploying $NEW_COLOR environment (Port: $NEW_PORT) com imagem pré-buildada..."
+echo "📦 Imagem alvo: $IMAGE_URI"
 
-# 2. Compilar e Subir o novo contêiner
-echo "🔨 Usando Imagem ECR Monolítica (Bypass Docker Build) + Montagem Local..."
-IMAGE_TAG="982534388133.dkr.ecr.us-east-1.amazonaws.com/orbe-systems-api:latest"
+# Login opcional no GHCR caso a imagem esteja privada (via env vars, nunca hardcoded)
+if [[ -n "${GHCR_TOKEN:-}" && -n "${GHCR_USER:-}" ]]; then
+    printf '%s\n' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+fi
+
+# 2. Baixar imagem pré-buildada (Zero Docker Build / Zero apt-get / Zero pip no boot)
+docker pull "$IMAGE_URI"
 
 docker rm -f "$NEW_CONTAINER" 2>/dev/null || true
 docker run -d \
     --name "$NEW_CONTAINER" \
     --restart always \
-    --user root \
-    -p $NEW_PORT:8000 \
+    -p "${NEW_PORT}:8000" \
     --env-file .env \
-    -v "$APP_DIR:/workspace" \
-    -w "/workspace" \
-    "$IMAGE_TAG" \
-    sh -c "apt-get update && apt-get install -y ca-certificates || true; pip install --no-cache-dir -q -r requirements.txt || pip install --no-cache-dir -q --break-system-packages -r requirements.txt || true; uvicorn main:app --host 0.0.0.0 --port 8000"
+    "$IMAGE_URI"
 
 # 3. Health Check pós-deploy na nova instância
 HEALTH_CHECK_URL="http://localhost:$NEW_PORT$HEALTH_CHECK_URI"
@@ -122,7 +128,6 @@ echo "⚡ Recarregando config do Nginx Nativo (Zero Downtime reload)..."
 # 6. Desligar contêiner antigo com segurança
 docker rm -f "$NGINX_CONTAINER" 2>/dev/null || true
 
-# 6. Desligar contêiner antigo com segurança
 if docker ps -a --format '{{.Names}}' | grep -q "$OLD_CONTAINER"; then
     echo "🛑 Desligando ambiente antigo ($OLD_COLOR)..."
     OLD_IMAGE_ID=$(docker inspect --format='{{.Image}}' "$OLD_CONTAINER")
@@ -130,4 +135,4 @@ if docker ps -a --format '{{.Names}}' | grep -q "$OLD_CONTAINER"; then
     docker rm -f "$OLD_CONTAINER"
 fi
 
-echo "🎉 Implantação Zero-Downtime concluída com sucesso na AWS EC2!"
+echo "🎉 Implantação Zero-Downtime e Zero-OOM concluída com sucesso na AWS EC2!"

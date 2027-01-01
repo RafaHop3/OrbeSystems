@@ -251,6 +251,32 @@ app.post('/send', async (req, res) => {
     }
 });
 
+app.get('/health', (_req, res) => {
+    const sessionStatuses = {};
+    const connectedSessions = [];
+    for (const [id, data] of Object.entries(sessions)) {
+        const isConn = Boolean(data && data.isConnected);
+        sessionStatuses[id] = {
+            connected: isConn,
+            has_qr: Boolean(data && data.currentQR),
+            starting: Boolean(data && data.starting),
+        };
+        if (isConn) connectedSessions.push(id);
+    }
+    const defaultConnected = Boolean(sessions.default && sessions.default.isConnected);
+    const anyConnected = connectedSessions.length > 0;
+    return res.status(200).json({
+        service: 'orbe_whatsapp',
+        status: defaultConnected || anyConnected ? 'connected' : 'disconnected',
+        connected: defaultConnected || anyConnected,
+        default_connected: defaultConnected,
+        connected_sessions: connectedSessions,
+        total_sessions: Object.keys(sessions).length,
+        sessions: sessionStatuses,
+        timestamp: new Date().toISOString(),
+    });
+});
+
 app.listen(3001, () => {
     console.log('Orbe Inho Multi-Tenant WhatsApp Bot rodando na porta 3001');
 });
